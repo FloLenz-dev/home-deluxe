@@ -1,0 +1,10 @@
+# Downloads, Werkzeuge und fertiges Programm
+/_download/
+/tools/
+/app/
+
+# Vom Original-Quellcode nur src/ und die Lizenzdateien
+/src/SweetHome3D-7.6.1-src/*
+!/src/SweetHome3D-7.6.1-src/src/
+!/src/SweetHome3D-7.6.1-src/*.TXT
+!/src/SweetHome3D-7.6.1-src/THIRDPARTY-LICENSE-JMF.HTML
