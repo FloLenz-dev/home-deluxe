@@ -48,7 +48,7 @@ Angezeigt wird die Länge der Wandmittellinie, bei Rundwänden die Bogenlänge. 
 | Ordner | Inhalt |
 |---|---|
 | `src\SweetHome3D-7.6.1-src\src\` | Java-Quellcode inkl. Änderungen (Dateien in ISO-8859-1 kodiert!) |
-| `patches\` | Patch-Skript und automatischer Test (`QuickDrawingCheck.java`) |
+| `patches\` | Patch-Skript und Tests (`QuickDrawingCheck.java`, `RenderPlanCheck.java` für die Plan-Darstellung) |
 | `app\` | Fertiges Programm (nicht im Repository, entsteht beim Bauen) |
 | `tools\` | JDK 17 und Apache Ant (nicht im Repository) |
 
