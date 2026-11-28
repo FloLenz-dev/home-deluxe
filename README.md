@@ -36,6 +36,13 @@ Die eingegebenen Maße sind die **Innenmaße** des Zimmers. Die Wände werden au
 
 Das klassische Zeichnen von Räumen Punkt für Punkt funktioniert weiterhin.
 
+### Wandlängen anzeigen
+
+- **Hovern:** Steht die Maus über einer Wand, wird ihre Länge als Maßlinie angezeigt (in Auswahlfarbe).
+- **Taste L** (im Plan): Längen aller Wände ein- oder ausblenden.
+
+Angezeigt wird die Länge der Wandmittellinie, bei Rundwänden die Bogenlänge. Die Maße sind nur eine Anzeige: Sie werden weder gespeichert noch gedruckt.
+
 ## Ordner
 
 | Ordner | Inhalt |
@@ -65,7 +72,7 @@ mkdir -p ../../app && cp install/SweetHome3D-7.6.1.jar ../../app/SweetHome3D-Hom
 ## Geänderte Dateien
 
 - `viewcontroller/PlanController.java`: Direkteingabe und Rechteckräume
-- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe
+- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe, Wandlängen beim Hovern und per Taste L
 - `swing/package*.properties`: Beschriftungen „Breite“ und „Tiefe“
 - `SweetHome3DBootstrap.java`: Absturz beim Start behoben (fehlendes Paket `com.sm.sweethome3d`)
 

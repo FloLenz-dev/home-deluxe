@@ -228,7 +228,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       TOGGLE_MAGNETISM_ON, TOGGLE_MAGNETISM_OFF,
       ACTIVATE_ALIGNMENT, DEACTIVATE_ALIGNMENT,
       ACTIVATE_DUPLICATION, DEACTIVATE_DUPLICATION,
-      ACTIVATE_EDITIION, DEACTIVATE_EDITIION}
+      ACTIVATE_EDITIION, DEACTIVATE_EDITIION, TOGGLE_WALL_LENGTHS}
 
   /**
    * Indicator types that may be displayed on selected items.
@@ -294,6 +294,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   private Point2D               point2AngleFeedback;
   private List<Selectable>      draggedItemsFeedback;
   private List<DimensionLine>   dimensionLinesFeedback;
+  private Wall                  hoveredWall;
+  private boolean               wallLengthsVisible;
   private boolean               selectionScrollUpdated;
   private boolean               wallsDoorsOrWindowsModification;
   private JToolTip              toolTip;
@@ -1331,6 +1333,10 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
               controller.moveMouse(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
             }
           }
+          int buttonsDownMask = MouseEvent.BUTTON1_DOWN_MASK | MouseEvent.BUTTON2_DOWN_MASK | MouseEvent.BUTTON3_DOWN_MASK;
+          updateHoveredWall((ev.getModifiersEx() & buttonsDownMask) == 0
+              ? getWallAt(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()))
+              : null);
         }
 
         @Override
@@ -1338,6 +1344,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           if (isEnabled()) {
             mouseMoved(ev);
           }
+        }
+
+        @Override
+        public void mouseExited(MouseEvent ev) {
+          updateHoveredWall(null);
         }
 
         @Override
@@ -1456,6 +1467,51 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   }
 
   /**
+   * Returns the wall of the selected level displayed at the given point, or <code>null</code>.
+   */
+  private Wall getWallAt(float x, float y) {
+    float margin = 3 / getScale();
+    Level selectedLevel = this.home.getSelectedLevel();
+    List<Wall> walls = new ArrayList<Wall>(this.home.getWalls());
+    // Search from the last added wall
+    for (int i = walls.size() - 1; i >= 0; i--) {
+      Wall wall = walls.get(i);
+      if (isViewableAtLevel(wall, selectedLevel)
+          && wall.containsPoint(x, y, margin)) {
+        return wall;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Updates the wall hovered by the mouse whose length is displayed.
+   */
+  private void updateHoveredWall(Wall wall) {
+    if (wall != this.hoveredWall) {
+      this.hoveredWall = wall;
+      repaint();
+    }
+  }
+
+  /**
+   * Sets whether the length of all walls should be displayed in the plan.
+   */
+  public void setWallLengthsVisible(boolean wallLengthsVisible) {
+    if (wallLengthsVisible != this.wallLengthsVisible) {
+      this.wallLengthsVisible = wallLengthsVisible;
+      repaint();
+    }
+  }
+
+  /**
+   * Returns <code>true</code> if the length of all walls is displayed in the plan.
+   */
+  public boolean isWallLengthsVisible() {
+    return this.wallLengthsVisible;
+  }
+
+  /**
    * Adds a key listener that starts direct entry of measures as soon as the user
    * types a number while drawing walls or rooms.
    */
@@ -1501,6 +1557,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     inputMap.put(KeyStroke.getKeyStroke("shift RIGHT"), ActionType.MOVE_SELECTION_FAST_RIGHT);
     inputMap.put(KeyStroke.getKeyStroke("ENTER"), ActionType.ACTIVATE_EDITIION);
     inputMap.put(KeyStroke.getKeyStroke("shift ENTER"), ActionType.ACTIVATE_EDITIION);
+    inputMap.put(KeyStroke.getKeyStroke("L"), ActionType.TOGGLE_WALL_LENGTHS);
 
     if (OperatingSystem.isMacOSX()) {
       // Under Mac OS X, duplication with Alt key
@@ -1716,6 +1773,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     actionMap.put(ActionType.DEACTIVATE_DUPLICATION, new SetDuplicationActivatedAction(false));
     actionMap.put(ActionType.ACTIVATE_EDITIION, new SetEditionActivatedAction(true));
     actionMap.put(ActionType.DEACTIVATE_EDITIION, new SetEditionActivatedAction(false));
+    actionMap.put(ActionType.TOGGLE_WALL_LENGTHS, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          setWallLengthsVisible(!isWallLengthsVisible());
+        }
+      });
   }
 
   /**
@@ -3018,6 +3080,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
             planScale, foregroundColor);
       }
 
+      paintWallLengths(g2D, level, locationFeedbackStroke, planScale, backgroundColor, foregroundColor, selectionColor);
+
       paintRectangleFeedback(g2D, selectionColor, planScale);
     }
   }
@@ -3110,6 +3174,107 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           planScale, foregroundColor);
       paintFurnitureOutline(g2D, selectedItems, level, selectionOutlinePaint, selectionOutlineStroke, selectionColor,
           planScale, foregroundColor);
+    }
+  }
+
+  /**
+   * Paints the length of the hovered wall, and of all walls if wall lengths are visible.
+   */
+  private void paintWallLengths(Graphics2D g2D, Level level, Stroke extensionLineStroke, float planScale,
+                                Color backgroundColor, Color foregroundColor, Color hoveredWallColor) {
+    Wall hoveredWall = this.hoveredWall != null
+          && this.draggedItemsFeedback == null
+          && this.home.getWalls().contains(this.hoveredWall)
+          && isViewableAtLevel(this.hoveredWall, level)
+        ? this.hoveredWall
+        : null;
+    if (this.wallLengthsVisible) {
+      List<DimensionLine> dimensionLines = new ArrayList<DimensionLine>();
+      for (Wall wall : this.home.getWalls()) {
+        if (wall != hoveredWall
+            && isViewableAtLevel(wall, level)) {
+          paintWallLength(g2D, wall, dimensionLines, planScale, backgroundColor, foregroundColor);
+        }
+      }
+      paintWallLengthDimensionLines(g2D, dimensionLines, level, extensionLineStroke, planScale,
+          backgroundColor, foregroundColor);
+    }
+    if (hoveredWall != null) {
+      List<DimensionLine> dimensionLines = new ArrayList<DimensionLine>();
+      paintWallLength(g2D, hoveredWall, dimensionLines, planScale, backgroundColor, hoveredWallColor);
+      paintWallLengthDimensionLines(g2D, dimensionLines, level, extensionLineStroke, planScale,
+          backgroundColor, hoveredWallColor);
+    }
+  }
+
+  /**
+   * Adds to <code>dimensionLines</code> a dimension line showing the length of a straight wall,
+   * or paints the length of a round wall at the middle of its arc.
+   */
+  private void paintWallLength(Graphics2D g2D, Wall wall, List<DimensionLine> dimensionLines,
+                               float planScale, Color backgroundColor, Color color) {
+    float length = wall.getLength();
+    if (length <= 0) {
+      return;
+    }
+    Float arcExtent = wall.getArcExtent();
+    if (arcExtent == null || arcExtent.floatValue() == 0) {
+      float offset = -(wall.getThickness() / 2 + 10 / planScale);
+      double angle = Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart());
+      DimensionLine dimensionLine;
+      if (angle >= Math.PI / 2 - 1E-3 || angle < -Math.PI / 2 - 1E-3) {
+        // Reverse dimension line to keep its text readable, on the same side of the wall
+        dimensionLine = new DimensionLine(wall.getXEnd(), wall.getYEnd(),
+            wall.getXStart(), wall.getYStart(), -offset);
+      } else {
+        dimensionLine = new DimensionLine(wall.getXStart(), wall.getYStart(),
+            wall.getXEnd(), wall.getYEnd(), offset);
+      }
+      dimensionLine.setLevel(wall.getLevel());
+      dimensionLines.add(dimensionLine);
+    } else {
+      // Compute the middle point of the arc
+      double xCenter = wall.getXArcCircleCenter();
+      double yCenter = wall.getYArcCircleCenter();
+      double startAngle = Math.atan2(wall.getYStart() - yCenter, wall.getXStart() - xCenter);
+      double radius = Point2D.distance(xCenter, yCenter, wall.getXStart(), wall.getYStart());
+      double extent = arcExtent.floatValue();
+      if (Point2D.distance(xCenter + radius * Math.cos(startAngle + extent),
+              yCenter + radius * Math.sin(startAngle + extent), wall.getXEnd(), wall.getYEnd())
+          > Point2D.distance(xCenter + radius * Math.cos(startAngle - extent),
+              yCenter + radius * Math.sin(startAngle - extent), wall.getXEnd(), wall.getYEnd())) {
+        extent = -extent;
+      }
+      double middleAngle = startAngle + extent / 2;
+      float x = (float)(xCenter + radius * Math.cos(middleAngle));
+      float y = (float)(yCenter + radius * Math.sin(middleAngle));
+      // Keep text readable
+      double textAngle = Math.IEEEremainder(middleAngle + Math.PI / 2, 2 * Math.PI);
+      if (textAngle > Math.PI / 2 || textAngle < -Math.PI / 2) {
+        textAngle += Math.PI;
+      }
+      TextStyle style = this.preferences.getDefaultTextStyle(DimensionLine.class);
+      if (getFont() != null) {
+        style = style.deriveStyle(getFont().getSize() / planScale / this.resolutionScale);
+      }
+      String lengthText = this.preferences.getLengthUnit().getFormat().format(length);
+      g2D.setPaint(color);
+      paintText(g2D, DimensionLine.class, lengthText, style, backgroundColor.getRGB(),
+          x, y + style.getFontSize() / 3, (float)textAngle, g2D.getFont());
+    }
+  }
+
+  /**
+   * Paints the dimension lines used to show wall lengths.
+   */
+  private void paintWallLengthDimensionLines(Graphics2D g2D, List<DimensionLine> dimensionLines, Level level,
+                                             Stroke extensionLineStroke, float planScale,
+                                             Color backgroundColor, Color color) {
+    if (!dimensionLines.isEmpty()) {
+      List<Selectable> emptySelection = Collections.emptyList();
+      paintDimensionLines(g2D, dimensionLines, emptySelection, level,
+          null, null, null, extensionLineStroke, planScale,
+          backgroundColor, color, PaintMode.PAINT, true);
     }
   }
 
