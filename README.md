@@ -43,6 +43,33 @@ Das klassische Zeichnen von Räumen Punkt für Punkt funktioniert weiterhin.
 
 Angezeigt wird die Länge der Wandmittellinie, bei Rundwänden die Bogenlänge. Die Maße sind nur eine Anzeige: Sie werden weder gespeichert noch gedruckt.
 
+Hat die Wand Türen oder Fenster, erscheinen zusätzlich die **Teilmaße** entlang der Wandseite: Ecke → Öffnung → Öffnung → Ecke, dazu die Breite jeder Öffnung. Beim Hovern stehen sie auf der Wandseite, auf der die Maus ist. Mit Taste L stehen sie auf der Seite gegenüber der Gesamtlänge. So lässt sich der Plan direkt mit dem Aufmaß vergleichen.
+
+### Türen und Fenster setzen
+
+Neuer Modus **Türen und Fenster setzen**: Werkzeugleiste (Tür-Symbol), Menü *Plan* oder **Strg+Umschalt+O**. Gesetzt wird die Vorlage, die in der Auswahlliste rechts neben dem Symbol steht.
+
+- **Hovern:** Über einer Wand erscheint die Tür bzw. das Fenster als Vorschau, mittig unter der Maus, mit den Abständen zu beiden Ecken. Bei eingeschaltetem Magnetismus rastet der Abstand zur nächsten Ecke auf glatte Werte ein.
+- **Klick:** setzt die Öffnung. Sie öffnet zur Wandseite, auf der die Maus steht.
+- **Ziehen entlang der Wand:** Die Öffnung beginnt am Startpunkt und ist so breit wie die gezogene Strecke.
+- **Zahl tippen:** startet die Direkteingabe von **Abstand** (zur näheren Raumecke), **Breite**, **Höhe** und **Brüstung**. **Tab** springt zum nächsten Feld, **Enter** setzt die Öffnung, **Esc** bricht ab.
+- **T / Umschalt+T:** nächste / vorige Vorlage.
+- Der Modus bleibt aktiv, man kann also mehrere Öffnungen nacheinander setzen. Die zuletzt gesetzte ist markiert, so dass man gleich mit F / Umschalt+F (siehe unten) die Richtung korrigieren kann.
+
+**Vorlagen** (Menü *Plan → Tür- und Fenstervorlagen*):
+
+- Mitgeliefert: Tür 88,5 und Tür 101 (je 201 hoch), Haustür 101, Fenster 100×125 und 125×125 (Brüstung 90), Balkontür 90×210.
+- *Ausgewählte Tür / Fenster als Vorlage speichern…* übernimmt Modell, Breite, Höhe und Brüstung der markierten Öffnung im Plan oder des markierten Eintrags im Möbelkatalog.
+- Eine Vorlage lässt sich löschen, und die Standardvorlagen lassen sich wiederherstellen. Die Vorlagen bleiben über Programmstarts hinweg erhalten.
+- Die Breite ist die Breite des Tür- bzw. Fenstermodells im Plan.
+
+**Vorhandene Öffnung genau platzieren:** Im Auswahlmodus eine Tür oder ein Fenster markieren und eine Zahl tippen oder **Enter** drücken. Es erscheint dieselbe Direkteingabe (Abstand zur näheren Ecke, Breite, Höhe, Brüstung). **Strg+Z** macht die Änderung rückgängig.
+
+**Anschlag und Öffnungsrichtung** der markierten Türen und Fenster (auch im Menü *Plan* und im Kontextmenü):
+
+- **Taste F:** Anschlag links/rechts tauschen.
+- **Umschalt+F:** zur anderen Wandseite öffnen. Das Scharnier bleibt dabei am selben Wandende.
+
 ### Räume samt Wänden verschieben
 
 Einen Raum (oder mehrere markierte Räume) anklicken und ziehen oder mit den **Pfeiltasten** bewegen: Die Wände entlang der Raumseiten wandern mit, ebenso Türen und Fenster in diesen Wänden.
@@ -70,7 +97,7 @@ Beim Start wird automatisch der zuletzt geöffnete Plan geladen. Existiert die D
 | Ordner | Inhalt |
 |---|---|
 | `src\SweetHome3D-7.6.1-src\src\` | Java-Quellcode inkl. Änderungen (Dateien in ISO-8859-1 kodiert!) |
-| `patches\` | Patch-Skript und Tests (`QuickDrawingCheck.java`, `RenderPlanCheck.java` für die Plan-Darstellung, `RoomMoveCheck.java` zum Nachstellen des Raum-Verschiebens an einer echten Plandatei) |
+| `patches\` | Patch-Skript und Tests (`QuickDrawingCheck.java`, `OpeningsCheck.java` für Türen und Fenster, `RenderPlanCheck.java` für die Plan-Darstellung, `RoomMoveCheck.java` zum Nachstellen des Raum-Verschiebens an einer echten Plandatei) |
 | `app\` | Fertiges Programm (nicht im Repository, entsteht beim Bauen) |
 | `tools\` | JDK 17 und Apache Ant (nicht im Repository) |
 
@@ -93,10 +120,12 @@ mkdir -p ../../app && cp install/SweetHome3D-7.6.1.jar ../../app/SweetHome3D-Hom
 
 ## Geänderte Dateien
 
-- `viewcontroller/PlanController.java`: Direkteingabe, Rechteckräume, Räume samt Wänden verschieben, Drehen um 90°
-- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe, Wandlängen beim Hovern und per Taste L, Drehen per R / Umschalt+R
-- `viewcontroller/HomeView.java`, `viewcontroller/HomeController.java`, `swing/HomePane.java`: Menüeinträge zum Drehen
-- `swing/package*.properties`, `viewcontroller/package*.properties`: Beschriftungen „Breite“, „Tiefe“ und Drehen
+- `viewcontroller/PlanController.java`: Direkteingabe, Rechteckräume, Räume samt Wänden verschieben, Drehen um 90°, Türen und Fenster setzen
+- `viewcontroller/OpeningTemplate.java` (neu): Tür- und Fenstervorlagen
+- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe, Wandlängen und Teilmaße beim Hovern und per Taste L, Tasten R / Umschalt+R, F / Umschalt+F, T / Umschalt+T
+- `viewcontroller/HomeView.java`, `viewcontroller/HomeController.java`, `swing/HomePane.java`: Menüeinträge, Modus „Türen und Fenster setzen“, Vorlagenauswahl
+- `swing/package*.properties`, `viewcontroller/package*.properties`: Beschriftungen
+- `swing/resources/actions/plan-create-doors-and-windows*.png` (neu): Symbol des neuen Modus
 - `SweetHome3D.java`: zuletzt geöffneten Plan beim Start laden
 - `SweetHome3DBootstrap.java`: Absturz beim Start behoben (fehlendes Paket `com.sm.sweethome3d`)
 

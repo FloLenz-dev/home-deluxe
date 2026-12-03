@@ -56,10 +56,12 @@ import com.eteks.sweethome3d.model.Compass;
 import com.eteks.sweethome3d.model.DimensionLine;
 import com.eteks.sweethome3d.model.Elevatable;
 import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.CatalogPieceOfFurniture;
 import com.eteks.sweethome3d.model.HomeDoorOrWindow;
 import com.eteks.sweethome3d.model.HomeFurnitureGroup;
 import com.eteks.sweethome3d.model.HomeLight;
 import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.PieceOfFurniture;
 import com.eteks.sweethome3d.model.HomeShelfUnit;
 import com.eteks.sweethome3d.model.HomeTexture;
 import com.eteks.sweethome3d.model.Label;
@@ -80,7 +82,7 @@ import com.eteks.sweethome3d.model.Wall;
  * @author Emmanuel Puybaret
  */
 public class PlanController extends FurnitureController implements Controller {
-  public enum Property {MODE, MODIFICATION_STATE, BASE_PLAN_MODIFICATION_STATE, SCALE}
+  public enum Property {MODE, MODIFICATION_STATE, BASE_PLAN_MODIFICATION_STATE, SCALE, OPENING_TEMPLATES}
 
   /**
    * Selectable modes in controller.
@@ -94,6 +96,7 @@ public class PlanController extends FurnitureController implements Controller {
     public static final Mode POLYLINE_CREATION       = new Mode("POLYLINE_CREATION");
     public static final Mode DIMENSION_LINE_CREATION = new Mode("DIMENSION_LINE_CREATION");
     public static final Mode LABEL_CREATION          = new Mode("LABEL_CREATION");
+    public static final Mode DOOR_OR_WINDOW_CREATION = new Mode("DOOR_OR_WINDOW_CREATION");
 
     private final String name;
 
@@ -114,7 +117,8 @@ public class PlanController extends FurnitureController implements Controller {
   /**
    * Fields that can be edited in plan view.
    */
-  public static enum EditableProperty {X, Y, LENGTH, DIAGONAL, ANGLE, THICKNESS, OFFSET, ARC_EXTENT, WIDTH, DEPTH}
+  public static enum EditableProperty {X, Y, LENGTH, DIAGONAL, ANGLE, THICKNESS, OFFSET, ARC_EXTENT, WIDTH, DEPTH,
+      DISTANCE, HEIGHT, ELEVATION}
 
   private static final String SCALE_VISUAL_PROPERTY = "com.eteks.sweethome3d.SweetHome3D.PlanScale";
 
@@ -172,6 +176,10 @@ public class PlanController extends FurnitureController implements Controller {
   private final ControllerState       polylineDrawingState;
   private final ControllerState       polylineResizeState;
   private final ControllerState       labelCreationState;
+  private final ControllerState       doorOrWindowCreationState;
+  private final DoorOrWindowDirectEntryState doorOrWindowDirectEntryState;
+  private List<OpeningTemplate>       openingTemplates;
+  private int                         selectedOpeningTemplateIndex;
   private final ControllerState       labelRotationState;
   private final ControllerState       labelElevationState;
   private final ControllerState       compassRotationState;
@@ -258,6 +266,8 @@ public class PlanController extends FurnitureController implements Controller {
     this.polylineDrawingState = new PolylineDrawingState();
     this.polylineResizeState = new PolylineResizeState();
     this.labelCreationState = new LabelCreationState();
+    this.doorOrWindowCreationState = new DoorOrWindowCreationState();
+    this.doorOrWindowDirectEntryState = new DoorOrWindowDirectEntryState();
     this.labelRotationState = new LabelRotationState();
     this.labelElevationState = new LabelElevationState();
     this.compassRotationState = new CompassRotationState();
@@ -798,6 +808,13 @@ public class PlanController extends FurnitureController implements Controller {
    */
   protected ControllerState getLabelCreationState() {
     return this.labelCreationState;
+  }
+
+  /**
+   * Returns the door and window creation state.
+   */
+  protected ControllerState getDoorOrWindowCreationState() {
+    return this.doorOrWindowCreationState;
   }
 
   /**
@@ -3198,6 +3215,16 @@ public class PlanController extends FurnitureController implements Controller {
    */
   private Wall adjustPieceOfFurnitureOnWallAt(HomePieceOfFurniture piece,
                                               float x, float y, boolean forceOrientation) {
+    return adjustPieceOfFurnitureOnWallAt(piece, x, y, forceOrientation, null);
+  }
+
+  /**
+   * Attempts to move and resize <code>piece</code> depending on the <code>forcedWall</code>
+   * if it's not <code>null</code>, or on the wall under the point (<code>x</code>, <code>y</code>).
+   */
+  private Wall adjustPieceOfFurnitureOnWallAt(HomePieceOfFurniture piece,
+                                              float x, float y, boolean forceOrientation,
+                                              Wall forcedWall) {
     float margin = PIXEL_MARGIN / getScale();
     Level selectedLevel = this.home.getSelectedLevel();
     float [][] piecePoints = piece.getPoints();
@@ -3209,7 +3236,10 @@ public class PlanController extends FurnitureController implements Controller {
 
     Wall referenceWall = null;
     Float referenceWallArcExtent = null;
-    if (forceOrientation
+    if (forcedWall != null) {
+      referenceWall = getReferenceWall(forcedWall, x, y);
+      referenceWallArcExtent = forcedWall.getArcExtent();
+    } else if (forceOrientation
         || !piece.isDoorOrWindow()) {
       // Search if point (x, y) is contained in home walls with no margin
       for (Wall wall : walls) {
@@ -9954,6 +9984,942 @@ public class PlanController extends FurnitureController implements Controller {
     }
   }
 
+  // Doors and windows placement
+
+  /**
+   * Returns the door and window templates available in door and window creation mode.
+   */
+  public List<OpeningTemplate> getOpeningTemplates() {
+    if (this.openingTemplates == null) {
+      this.openingTemplates = new ArrayList<OpeningTemplate>(OpeningTemplate.readTemplates());
+    }
+    return Collections.unmodifiableList(this.openingTemplates);
+  }
+
+  /**
+   * Returns the index of the template used to create doors and windows, or -1 if there's none.
+   */
+  public int getSelectedOpeningTemplateIndex() {
+    return Math.min(this.selectedOpeningTemplateIndex, getOpeningTemplates().size() - 1);
+  }
+
+  /**
+   * Returns the template used to create doors and windows, or <code>null</code>.
+   */
+  public OpeningTemplate getSelectedOpeningTemplate() {
+    int index = getSelectedOpeningTemplateIndex();
+    return index >= 0
+        ? getOpeningTemplates().get(index)
+        : null;
+  }
+
+  /**
+   * Sets the template used to create doors and windows.
+   */
+  public void setSelectedOpeningTemplateIndex(int index) {
+    if (index >= 0
+        && index < getOpeningTemplates().size()
+        && index != this.selectedOpeningTemplateIndex) {
+      this.selectedOpeningTemplateIndex = index;
+      openingTemplatesChanged();
+    }
+  }
+
+  /**
+   * Selects the template following (<code>step</code> = 1) or preceding (<code>step</code> = -1)
+   * the selected one.
+   */
+  public void selectNextOpeningTemplate(int step) {
+    int count = getOpeningTemplates().size();
+    if (count > 0) {
+      setSelectedOpeningTemplateIndex(((getSelectedOpeningTemplateIndex() + step) % count + count) % count);
+    }
+  }
+
+  /**
+   * Adds a template built from the given door or window and selects it.
+   */
+  public void addOpeningTemplate(String name, PieceOfFurniture doorOrWindow) {
+    if (!doorOrWindow.isDoorOrWindow()) {
+      throw new IllegalArgumentException("Piece isn't a door or a window");
+    }
+    String catalogId = null;
+    if (doorOrWindow instanceof HomePieceOfFurniture) {
+      catalogId = ((HomePieceOfFurniture)doorOrWindow).getCatalogId();
+    } else if (doorOrWindow instanceof CatalogPieceOfFurniture) {
+      catalogId = ((CatalogPieceOfFurniture)doorOrWindow).getId();
+    }
+    getOpeningTemplates();
+    this.openingTemplates.add(new OpeningTemplate(name, catalogId,
+        doorOrWindow.getWidth(), doorOrWindow.getHeight(), doorOrWindow.getElevation()));
+    OpeningTemplate.writeTemplates(this.openingTemplates);
+    this.selectedOpeningTemplateIndex = this.openingTemplates.size() - 1;
+    openingTemplatesChanged();
+  }
+
+  /**
+   * Removes the template at the given index.
+   */
+  public void removeOpeningTemplate(int index) {
+    getOpeningTemplates();
+    if (index >= 0 && index < this.openingTemplates.size()) {
+      this.openingTemplates.remove(index);
+      OpeningTemplate.writeTemplates(this.openingTemplates);
+      this.selectedOpeningTemplateIndex = Math.max(0, Math.min(this.selectedOpeningTemplateIndex, this.openingTemplates.size() - 1));
+      openingTemplatesChanged();
+    }
+  }
+
+  /**
+   * Restores the default templates.
+   */
+  public void resetOpeningTemplates() {
+    this.openingTemplates = new ArrayList<OpeningTemplate>(OpeningTemplate.getDefaultTemplates());
+    OpeningTemplate.writeTemplates(this.openingTemplates);
+    this.selectedOpeningTemplateIndex = 0;
+    openingTemplatesChanged();
+  }
+
+  private void openingTemplatesChanged() {
+    this.propertyChangeSupport.firePropertyChange(Property.OPENING_TEMPLATES.name(), null, null);
+    if (this.state == getDoorOrWindowCreationState()) {
+      ((DoorOrWindowCreationState)this.state).updateTemplatePiece();
+    }
+  }
+
+  /**
+   * Returns a new door or window built from the selected template, or <code>null</code>.
+   */
+  private HomePieceOfFurniture createOpeningTemplatePiece() {
+    OpeningTemplate template = getSelectedOpeningTemplate();
+    if (template == null) {
+      return null;
+    }
+    CatalogPieceOfFurniture catalogPiece = template.getCatalogPiece(this.preferences.getFurnitureCatalog());
+    if (catalogPiece == null) {
+      return null;
+    }
+    HomePieceOfFurniture piece = createHomePieceOfFurniture(catalogPiece);
+    if (piece.isResizable()) {
+      piece.setWidth(template.getWidth());
+      piece.setWidthInPlan(template.getWidth());
+      piece.setHeight(template.getHeight());
+      piece.setHeightInPlan(template.getHeight());
+    }
+    piece.setElevation(template.getElevation());
+    return piece;
+  }
+
+  /**
+   * Switches the hinge side of the selected doors and windows.
+   */
+  public void flipSelectedDoorsOrWindowsHinge() {
+    flipSelectedDoorsOrWindows(false);
+  }
+
+  /**
+   * Turns the selected doors and windows so that they open to the other side of their wall,
+   * keeping their hinge at the same wall end.
+   */
+  public void flipSelectedDoorsOrWindowsOpening() {
+    flipSelectedDoorsOrWindows(true);
+  }
+
+  private void flipSelectedDoorsOrWindows(boolean opening) {
+    if (this.state.isModificationState()) {
+      return;
+    }
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    for (Selectable item : this.home.getSelectedItems()) {
+      if (item instanceof HomeDoorOrWindow
+          && ((HomePieceOfFurniture)item).isResizable()
+          && isItemMovable(item)) {
+        pieces.add((HomePieceOfFurniture)item);
+      }
+    }
+    if (pieces.isEmpty()) {
+      return;
+    }
+    HomePieceOfFurniture [] flippedPieces = pieces.toArray(new HomePieceOfFurniture [pieces.size()]);
+    PieceGeometry [] oldGeometries = new PieceGeometry [flippedPieces.length];
+    PieceGeometry [] newGeometries = new PieceGeometry [flippedPieces.length];
+    for (int i = 0; i < flippedPieces.length; i++) {
+      HomePieceOfFurniture piece = flippedPieces [i];
+      oldGeometries [i] = new PieceGeometry(piece);
+      Wall wall = opening ? getWallContainingDoorOrWindow(piece) : null;
+      piece.setModelMirrored(!piece.isModelMirrored());
+      if (opening) {
+        piece.setAngle((float)(piece.getAngle() + Math.PI));
+        if (wall != null) {
+          // Reflect piece center across wall axis
+          double length = wall.getStartPointToEndPointDistance();
+          double cos = (wall.getXEnd() - wall.getXStart()) / length;
+          double sin = (wall.getYEnd() - wall.getYStart()) / length;
+          double dx = piece.getX() - wall.getXStart();
+          double dy = piece.getY() - wall.getYStart();
+          double normalDistance = -dx * sin + dy * cos;
+          piece.setX((float)(piece.getX() + 2 * normalDistance * sin));
+          piece.setY((float)(piece.getY() - 2 * normalDistance * cos));
+        }
+      }
+      newGeometries [i] = new PieceGeometry(piece);
+    }
+    postDoorOrWindowGeometryChange(flippedPieces, oldGeometries, newGeometries,
+        opening ? "undoFlipDoorOrWindowOpeningName" : "undoFlipDoorOrWindowHingeName");
+  }
+
+  /**
+   * Posts an undoable edit for doors and windows whose location or size changed.
+   */
+  private void postDoorOrWindowGeometryChange(HomePieceOfFurniture [] pieces,
+                                              PieceGeometry [] oldGeometries,
+                                              PieceGeometry [] newGeometries,
+                                              String presentationNameKey) {
+    if (this.undoSupport != null) {
+      this.undoSupport.postEdit(new DoorOrWindowGeometryUndoableEdit(this, this.preferences,
+          this.home.isAllLevelsSelection(), pieces, oldGeometries, newGeometries, presentationNameKey));
+    }
+  }
+
+  /**
+   * Location, size and orientation of a piece of furniture.
+   */
+  private static class PieceGeometry {
+    private final float   x;
+    private final float   y;
+    private final float   angle;
+    private final float   width;
+    private final float   depth;
+    private final float   height;
+    private final float   widthInPlan;
+    private final float   depthInPlan;
+    private final float   heightInPlan;
+    private final float   elevation;
+    private final boolean modelMirrored;
+    private final boolean boundToWall;
+
+    public PieceGeometry(HomePieceOfFurniture piece) {
+      this.x = piece.getX();
+      this.y = piece.getY();
+      this.angle = piece.getAngle();
+      this.width = piece.getWidth();
+      this.depth = piece.getDepth();
+      this.height = piece.getHeight();
+      this.widthInPlan = piece.getWidthInPlan();
+      this.depthInPlan = piece.getDepthInPlan();
+      this.heightInPlan = piece.getHeightInPlan();
+      this.elevation = piece.getElevation();
+      this.modelMirrored = piece.isModelMirrored();
+      this.boundToWall = piece instanceof HomeDoorOrWindow
+          && ((HomeDoorOrWindow)piece).isBoundToWall();
+    }
+
+    public void restore(HomePieceOfFurniture piece) {
+      if (piece.isResizable()) {
+        piece.setWidth(this.width);
+        piece.setDepth(this.depth);
+        piece.setHeight(this.height);
+        piece.setModelMirrored(this.modelMirrored);
+      }
+      piece.setWidthInPlan(this.widthInPlan);
+      piece.setDepthInPlan(this.depthInPlan);
+      piece.setHeightInPlan(this.heightInPlan);
+      piece.setAngle(this.angle);
+      piece.setX(this.x);
+      piece.setY(this.y);
+      piece.setElevation(this.elevation);
+      if (piece instanceof HomeDoorOrWindow) {
+        ((HomeDoorOrWindow)piece).setBoundToWall(this.boundToWall);
+      }
+    }
+  }
+
+  /**
+   * Undoable edit for doors and windows moved, resized or flipped.
+   */
+  private static class DoorOrWindowGeometryUndoableEdit extends LocalizedUndoableEdit {
+    private final PlanController          controller;
+    private final boolean                 allLevelsSelection;
+    private final HomePieceOfFurniture [] pieces;
+    private final PieceGeometry []        oldGeometries;
+    private final PieceGeometry []        newGeometries;
+
+    public DoorOrWindowGeometryUndoableEdit(PlanController controller, UserPreferences preferences,
+                                            boolean allLevelsSelection, HomePieceOfFurniture [] pieces,
+                                            PieceGeometry [] oldGeometries, PieceGeometry [] newGeometries,
+                                            String presentationNameKey) {
+      super(preferences, PlanController.class, presentationNameKey);
+      this.controller = controller;
+      this.allLevelsSelection = allLevelsSelection;
+      this.pieces = pieces;
+      this.oldGeometries = oldGeometries;
+      this.newGeometries = newGeometries;
+    }
+
+    @Override
+    public void undo() throws CannotUndoException {
+      super.undo();
+      for (int i = 0; i < this.pieces.length; i++) {
+        this.oldGeometries [i].restore(this.pieces [i]);
+      }
+      this.controller.selectAndShowItems(Arrays.asList(this.pieces), this.allLevelsSelection);
+    }
+
+    @Override
+    public void redo() throws CannotRedoException {
+      super.redo();
+      for (int i = 0; i < this.pieces.length; i++) {
+        this.newGeometries [i].restore(this.pieces [i]);
+      }
+      this.controller.selectAndShowItems(Arrays.asList(this.pieces), this.allLevelsSelection);
+    }
+  }
+
+  /**
+   * Returns <code>true</code> if the given wall is a straight wall of the selected level.
+   */
+  private boolean isStraightWallAtSelectedLevel(Wall wall) {
+    Float arcExtent = wall.getArcExtent();
+    return wall.isAtLevel(this.home.getSelectedLevel())
+        && isLevelNullOrViewable(wall.getLevel())
+        && (arcExtent == null || arcExtent.floatValue() == 0)
+        && wall.getStartPointToEndPointDistance() > 0;
+  }
+
+  /**
+   * Returns the straight wall of the selected level at (<code>x</code>, <code>y</code>), or <code>null</code>.
+   */
+  private Wall getStraightWallAt(float x, float y) {
+    float margin = PIXEL_MARGIN / getScale();
+    List<Wall> walls = new ArrayList<Wall>(this.home.getWalls());
+    // Search first with no margin, from the last added wall
+    for (int i = walls.size() - 1; i >= 0; i--) {
+      Wall wall = walls.get(i);
+      if (isStraightWallAtSelectedLevel(wall)
+          && wall.containsPoint(x, y, 0)) {
+        return wall;
+      }
+    }
+    for (int i = walls.size() - 1; i >= 0; i--) {
+      Wall wall = walls.get(i);
+      if (isStraightWallAtSelectedLevel(wall)
+          && wall.containsPoint(x, y, margin)) {
+        return wall;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns the straight wall in which the given door or window is placed, or <code>null</code>.
+   */
+  private Wall getWallContainingDoorOrWindow(HomePieceOfFurniture piece) {
+    Wall closestWall = null;
+    double closestDistance = Double.MAX_VALUE;
+    for (Wall wall : this.home.getWalls()) {
+      if (isStraightWallAtSelectedLevel(wall)) {
+        double wallAngle = Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart());
+        if (Math.abs(Math.sin(piece.getAngle() - wallAngle)) < 1E-3) {
+          double length = wall.getStartPointToEndPointDistance();
+          double along = (piece.getX() - wall.getXStart()) * Math.cos(wallAngle)
+              + (piece.getY() - wall.getYStart()) * Math.sin(wallAngle);
+          double distance = Line2D.ptLineDist(wall.getXStart(), wall.getYStart(),
+              wall.getXEnd(), wall.getYEnd(), piece.getX(), piece.getY());
+          if (along >= -1E-3
+              && along <= length + 1E-3
+              && distance < wall.getThickness() / 2 + piece.getDepthInPlan() / 2
+              && distance < closestDistance) {
+            closestDistance = distance;
+            closestWall = wall;
+          }
+        }
+      }
+    }
+    return closestWall;
+  }
+
+  /**
+   * Returns <code>true</code> if the front side of the given door or window
+   * is closer to the left side of the <code>wall</code> than to its right side.
+   */
+  private boolean isFrontFacingLeftSide(HomePieceOfFurniture piece, Wall wall) {
+    float [][] piecePoints = piece.getPoints();
+    float [][] wallPoints = wall.getPoints();
+    return Line2D.ptLineDistSq(wallPoints [0][0], wallPoints [0][1], wallPoints [1][0], wallPoints [1][1],
+            piecePoints [3][0], piecePoints [3][1])
+        <= Line2D.ptLineDistSq(wallPoints [2][0], wallPoints [2][1], wallPoints [3][0], wallPoints [3][1],
+            piecePoints [3][0], piecePoints [3][1]);
+  }
+
+  /**
+   * Returns the side of a straight <code>wall</code> along which a door or window close
+   * to (<code>x</code>, <code>y</code>) is measured. The measured segment stops at the
+   * corners of the room along that side, like the dimension lines displayed while moving a door.
+   */
+  private WallSide getWallSide(Wall wall, boolean leftSide, float x, float y) {
+    float [][] wallPoints = wall.getPoints();
+    float [] sideStart = leftSide ? wallPoints [0] : wallPoints [3];
+    float [] sideEnd   = leftSide ? wallPoints [1] : wallPoints [2];
+    double length = wall.getStartPointToEndPointDistance();
+    double cos = (wall.getXEnd() - wall.getXStart()) / length;
+    double sin = (wall.getYEnd() - wall.getYStart()) / length;
+    double xNormal = (sideStart [0] + sideEnd [0]) / 2 - (wall.getXStart() + wall.getXEnd()) / 2;
+    double yNormal = (sideStart [1] + sideEnd [1]) / 2 - (wall.getYStart() + wall.getYEnd()) / 2;
+    double normalLength = Math.sqrt(xNormal * xNormal + yNormal * yNormal);
+    if (normalLength > 1E-5) {
+      xNormal /= normalLength;
+      yNormal /= normalLength;
+    } else {
+      xNormal = leftSide ? sin : -sin;
+      yNormal = leftSide ? -cos : cos;
+    }
+    double xSegmentStart = sideStart [0];
+    double ySegmentStart = sideStart [1];
+    double xSegmentEnd = sideEnd [0];
+    double ySegmentEnd = sideEnd [1];
+    // Project (x, y) on wall side
+    double along = (x - sideStart [0]) * cos + (y - sideStart [1]) * sin;
+    double xProjection = sideStart [0] + along * cos;
+    double yProjection = sideStart [1] + along * sin;
+    // Search the room side including that point
+    search:
+    for (GeneralPath roomPath : getRoomPathsFromWalls()) {
+      float [][] roomPoints = getPathPoints(roomPath, true);
+      for (int i = 0; i < roomPoints.length; i++) {
+        float [] point1 = roomPoints [i];
+        float [] point2 = roomPoints [(i + 1) % roomPoints.length];
+        if (Line2D.ptLineDistSq(sideStart [0], sideStart [1], sideEnd [0], sideEnd [1], point1 [0], point1 [1]) < 1E-3
+            && Line2D.ptLineDistSq(sideStart [0], sideStart [1], sideEnd [0], sideEnd [1], point2 [0], point2 [1]) < 1E-3
+            && Line2D.ptSegDistSq(point1 [0], point1 [1], point2 [0], point2 [1], xProjection, yProjection) < 1E-3) {
+          double along1 = (point1 [0] - sideStart [0]) * cos + (point1 [1] - sideStart [1]) * sin;
+          double along2 = (point2 [0] - sideStart [0]) * cos + (point2 [1] - sideStart [1]) * sin;
+          float [] start = along1 <= along2 ? point1 : point2;
+          float [] end   = along1 <= along2 ? point2 : point1;
+          xSegmentStart = start [0];
+          ySegmentStart = start [1];
+          xSegmentEnd = end [0];
+          ySegmentEnd = end [1];
+          break search;
+        }
+      }
+    }
+    double segmentLength = (xSegmentEnd - xSegmentStart) * cos + (ySegmentEnd - ySegmentStart) * sin;
+    return new WallSide(wall, leftSide, xSegmentStart, ySegmentStart, cos, sin, segmentLength, xNormal, yNormal);
+  }
+
+  /**
+   * A segment of a straight wall side, oriented like the wall.
+   */
+  private static class WallSide {
+    private final Wall    wall;
+    private final boolean leftSide;
+    private final double  xStart;
+    private final double  yStart;
+    private final double  cos;
+    private final double  sin;
+    private final double  length;
+    private final double  xNormal;
+    private final double  yNormal;
+
+    public WallSide(Wall wall, boolean leftSide, double xStart, double yStart,
+                    double cos, double sin, double length, double xNormal, double yNormal) {
+      this.wall = wall;
+      this.leftSide = leftSide;
+      this.xStart = xStart;
+      this.yStart = yStart;
+      this.cos = cos;
+      this.sin = sin;
+      this.length = length;
+      this.xNormal = xNormal;
+      this.yNormal = yNormal;
+    }
+
+    /**
+     * Returns the distance between the start of this side and the projection of the given point.
+     */
+    public double getAbscissa(double x, double y) {
+      return (x - this.xStart) * this.cos + (y - this.yStart) * this.sin;
+    }
+
+    /**
+     * Returns the minimum and maximum abscissa of the given piece projected on this side.
+     */
+    public double [] getInterval(HomePieceOfFurniture piece) {
+      double min = Double.MAX_VALUE;
+      double max = -Double.MAX_VALUE;
+      for (float [] point : piece.getPoints()) {
+        double abscissa = getAbscissa(point [0], point [1]);
+        min = Math.min(min, abscissa);
+        max = Math.max(max, abscissa);
+      }
+      return new double [] {min, max};
+    }
+  }
+
+  /**
+   * Orients and moves the given door or window in the <code>wall</code> as if it was dropped
+   * at (<code>x</code>, <code>y</code>) and returns <code>true</code> if its front faces the left side of the wall.
+   */
+  private boolean orientDoorOrWindowInWall(HomePieceOfFurniture piece, Wall wall, float x, float y) {
+    piece.setX(x);
+    piece.setY(y);
+    adjustPieceOfFurnitureOnWallAt(piece, x, y, true, wall);
+    return isFrontFacingLeftSide(piece, wall);
+  }
+
+  /**
+   * Places the given door or window in the wall of <code>side</code>, with its front facing that side,
+   * at <code>start</code> distance from the start of the side.
+   */
+  private void placeDoorOrWindowAlongWallSide(HomePieceOfFurniture piece, WallSide side, double start) {
+    Wall wall = side.wall;
+    double center = start + piece.getWidthInPlan() / 2;
+    double offset = wall.getThickness() / 4;
+    for (int i = 0; i < 2; i++) {
+      // Try first with a point close to the side, then with a point close to the other side
+      double sign = i == 0 ? 1 : -1;
+      float x = (float)(side.xStart + side.cos * center + sign * side.xNormal * offset);
+      float y = (float)(side.yStart + side.sin * center + sign * side.yNormal * offset);
+      if (orientDoorOrWindowInWall(piece, wall, x, y) == side.leftSide) {
+        break;
+      }
+    }
+    double [] interval = side.getInterval(piece);
+    double shift = start - interval [0];
+    piece.setX((float)(piece.getX() + side.cos * shift));
+    piece.setY((float)(piece.getY() + side.sin * shift));
+  }
+
+  /**
+   * Returns the magnetized value of the given distance.
+   */
+  private double getMagnetizedDistance(double distance, boolean magnetismEnabled) {
+    if (magnetismEnabled && distance > 0) {
+      return this.preferences.getLengthUnit().getMagnetizedLength((float)distance, PIXEL_MARGIN / getScale());
+    } else {
+      return distance;
+    }
+  }
+
+  /**
+   * Starts the direct entry of the location and size of the selected door or window, if possible.
+   */
+  private boolean startSelectedDoorOrWindowDirectEntry() {
+    List<Selectable> selectedItems = this.home.getSelectedItems();
+    if (selectedItems.size() == 1
+        && selectedItems.get(0) instanceof HomeDoorOrWindow
+        && isItemMovable(selectedItems.get(0))
+        && getPointerTypeLastMousePress() != View.PointerType.TOUCH) {
+      HomePieceOfFurniture piece = (HomePieceOfFurniture)selectedItems.get(0);
+      Wall wall = getWallContainingDoorOrWindow(piece);
+      if (wall != null) {
+        this.doorOrWindowDirectEntryState.setEditedPiece(piece, wall, false, piece.getX(), piece.getY());
+        setState(this.doorOrWindowDirectEntryState);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Door and window creation state. Moving the mouse over a wall shows the door or window
+   * of the selected template, a click adds it to home, and a drag along the wall sets its width.
+   */
+  private class DoorOrWindowCreationState extends AbstractModeChangeState {
+    private HomePieceOfFurniture piece;
+    private Wall                 wall;
+    private boolean              magnetismEnabled;
+    private boolean              mousePressed;
+    private boolean              dragging;
+    private float                xPress;
+    private float                yPress;
+    private Wall                 pressedWall;
+    private boolean              pressedLeftSide;
+
+    @Override
+    public Mode getMode() {
+      return Mode.DOOR_OR_WINDOW_CREATION;
+    }
+
+    @Override
+    public void enter() {
+      this.piece = createOpeningTemplatePiece();
+      this.wall = null;
+      this.mousePressed = false;
+      this.dragging = false;
+      this.magnetismEnabled = preferences.isMagnetismEnabled()
+          ^ wasMagnetismToggledLastMousePress();
+      if (getView() != null) {
+        getView().setCursor(PlanView.CursorType.DRAW);
+        if (getPointerTypeLastMousePress() != View.PointerType.TOUCH) {
+          moveMouse(getXLastMouseMove(), getYLastMouseMove());
+        }
+      }
+    }
+
+    @Override
+    public void exit() {
+      this.piece = null;
+      this.wall = null;
+      if (getView() != null) {
+        getView().deleteFeedback();
+      }
+    }
+
+    /**
+     * Updates the piece displayed under the mouse after a template change.
+     */
+    public void updateTemplatePiece() {
+      if (!this.mousePressed) {
+        this.piece = createOpeningTemplatePiece();
+        moveMouse(getXLastMouseMove(), getYLastMouseMove());
+      }
+    }
+
+    @Override
+    public void toggleMagnetism(boolean magnetismToggled) {
+      this.magnetismEnabled = preferences.isMagnetismEnabled()
+          ^ magnetismToggled;
+      moveMouse(getXLastMouseMove(), getYLastMouseMove());
+    }
+
+    @Override
+    public void moveMouse(float x, float y) {
+      if (this.piece == null) {
+        return;
+      }
+      if (this.mousePressed) {
+        if (!this.dragging
+            && Point2D.distance(this.xPress, this.yPress, x, y) > PIXEL_MARGIN / getScale()) {
+          this.dragging = true;
+        }
+        if (this.dragging) {
+          updateDraggedOpening(x, y);
+        }
+        return;
+      }
+      this.wall = getStraightWallAt(x, y);
+      if (this.wall == null) {
+        if (feedbackDisplayed) {
+          getView().deleteFeedback();
+        }
+        return;
+      }
+      boolean leftSide = orientDoorOrWindowInWall(this.piece, this.wall, x, y);
+      WallSide side = getWallSide(this.wall, leftSide, x, y);
+      double width = this.piece.getWidthInPlan();
+      double mouseAbscissa = side.getAbscissa(x, y);
+      boolean referenceAtStart = mouseAbscissa < side.length / 2;
+      // Center the piece on the mouse
+      double start = mouseAbscissa - width / 2;
+      if (side.length >= width) {
+        start = Math.max(0, Math.min(start, side.length - width));
+      }
+      if (referenceAtStart) {
+        start = getMagnetizedDistance(start, this.magnetismEnabled);
+      } else {
+        start = side.length - width - getMagnetizedDistance(side.length - width - start, this.magnetismEnabled);
+      }
+      placeDoorOrWindowAlongWallSide(this.piece, side, start);
+      showFeedback();
+    }
+
+    private void updateDraggedOpening(float x, float y) {
+      WallSide side = getWallSide(this.pressedWall, this.pressedLeftSide, this.xPress, this.yPress);
+      double pressAbscissa = Math.max(0, Math.min(side.getAbscissa(this.xPress, this.yPress), side.length));
+      double mouseAbscissa = Math.max(0, Math.min(side.getAbscissa(x, y), side.length));
+      // Magnetize the distance between the press point and its closest wall end, then the width
+      if (pressAbscissa < side.length / 2) {
+        pressAbscissa = getMagnetizedDistance(pressAbscissa, this.magnetismEnabled);
+      } else {
+        pressAbscissa = side.length - getMagnetizedDistance(side.length - pressAbscissa, this.magnetismEnabled);
+      }
+      double width = Math.max(1, getMagnetizedDistance(Math.abs(mouseAbscissa - pressAbscissa), this.magnetismEnabled));
+      double start = mouseAbscissa >= pressAbscissa
+          ? pressAbscissa
+          : pressAbscissa - width;
+      if (this.piece.isResizable()) {
+        this.piece.setWidth((float)width);
+        this.piece.setWidthInPlan((float)width);
+      }
+      placeDoorOrWindowAlongWallSide(this.piece, side, start);
+      showFeedback();
+      if (feedbackDisplayed) {
+        getView().setToolTipFeedback(preferences.getLengthUnit().getFormatWithUnit().format(this.piece.getWidth()), x, y);
+      }
+    }
+
+    private void showFeedback() {
+      if (feedbackDisplayed) {
+        Wall wall = this.mousePressed ? this.pressedWall : this.wall;
+        getView().setDraggedItemsFeedback(Arrays.asList(new Selectable [] {this.piece}));
+        getView().setDimensionLinesFeedback(getDimensionLinesAlongWall(this.piece, wall));
+      }
+    }
+
+    @Override
+    public void pressMouse(float x, float y, int clickCount,
+                           boolean shiftDown, boolean duplicationActivated) {
+      if (clickCount == 1
+          && this.piece != null
+          && this.wall != null) {
+        this.mousePressed = true;
+        this.dragging = false;
+        this.xPress = x;
+        this.yPress = y;
+        this.pressedWall = this.wall;
+        this.pressedLeftSide = isFrontFacingLeftSide(this.piece, this.wall);
+      }
+    }
+
+    @Override
+    public void releaseMouse(float x, float y) {
+      if (this.mousePressed) {
+        this.mousePressed = false;
+        this.dragging = false;
+        HomePieceOfFurniture newPiece = this.piece;
+        if (feedbackDisplayed) {
+          getView().deleteFeedback();
+        }
+        addFurniture(Arrays.asList(new HomePieceOfFurniture [] {newPiece}));
+        this.piece = createOpeningTemplatePiece();
+        moveMouse(x, y);
+      }
+    }
+
+    @Override
+    public void escape() {
+      if (this.mousePressed) {
+        this.mousePressed = false;
+        this.dragging = false;
+        this.piece = createOpeningTemplatePiece();
+        if (feedbackDisplayed) {
+          getView().deleteFeedback();
+        }
+        moveMouse(getXLastMouseMove(), getYLastMouseMove());
+      }
+    }
+
+    @Override
+    public boolean startDirectEntry() {
+      if (this.piece == null
+          || this.wall == null
+          || this.mousePressed
+          || getPointerTypeLastMousePress() == View.PointerType.TOUCH) {
+        return false;
+      }
+      doorOrWindowDirectEntryState.setEditedPiece(this.piece, this.wall, true,
+          getXLastMouseMove(), getYLastMouseMove());
+      setState(doorOrWindowDirectEntryState);
+      return true;
+    }
+
+    @Override
+    public void setEditionActivated(boolean editionActivated) {
+      if (editionActivated) {
+        startDirectEntry();
+      }
+    }
+  }
+
+  /**
+   * Direct entry of the distance to the closest room corner, the width, the height
+   * and the elevation of a door or window placed in a wall.
+   */
+  private class DoorOrWindowDirectEntryState extends ControllerState {
+    private HomePieceOfFurniture piece;
+    private Wall                 wall;
+    private boolean              newPiece;
+    private float                xToolTip;
+    private float                yToolTip;
+    private WallSide             side;
+    private boolean              referenceAtStart;
+    private PieceGeometry        oldGeometry;
+    private float                distance;
+    private float                width;
+    private float                height;
+    private float                elevation;
+
+    public void setEditedPiece(HomePieceOfFurniture piece, Wall wall, boolean newPiece,
+                               float xToolTip, float yToolTip) {
+      this.piece = piece;
+      this.wall = wall;
+      this.newPiece = newPiece;
+      this.xToolTip = xToolTip;
+      this.yToolTip = yToolTip;
+    }
+
+    @Override
+    public Mode getMode() {
+      return this.newPiece
+          ? Mode.DOOR_OR_WINDOW_CREATION
+          : Mode.SELECTION;
+    }
+
+    @Override
+    public boolean isModificationState() {
+      return true;
+    }
+
+    @Override
+    public boolean isBasePlanModificationState() {
+      return true;
+    }
+
+    @Override
+    public void enter() {
+      this.oldGeometry = new PieceGeometry(this.piece);
+      boolean leftSide = isFrontFacingLeftSide(this.piece, this.wall);
+      this.side = getWallSide(this.wall, leftSide, this.piece.getX(), this.piece.getY());
+      double [] interval = this.side.getInterval(this.piece);
+      double reference = this.newPiece
+          ? this.side.getAbscissa(this.xToolTip, this.yToolTip)
+          : (interval [0] + interval [1]) / 2;
+      this.referenceAtStart = reference < this.side.length / 2;
+      this.distance = (float)(this.referenceAtStart
+          ? interval [0]
+          : this.side.length - interval [1]);
+      // Round distance to 1/10 mm to avoid displaying float errors
+      this.distance = Math.round(this.distance * 100) / 100f;
+      this.width = this.piece.getWidth();
+      this.height = this.piece.getHeight();
+      this.elevation = this.piece.getElevation();
+      if (feedbackDisplayed) {
+        PlanView planView = getView();
+        planView.deleteToolTipFeedback();
+        showFeedback();
+        planView.setToolTipEditedProperties(new EditableProperty [] {EditableProperty.DISTANCE,
+                                                                     EditableProperty.WIDTH,
+                                                                     EditableProperty.HEIGHT,
+                                                                     EditableProperty.ELEVATION},
+            new Object [] {this.distance, this.width, this.height, this.elevation},
+            this.xToolTip, this.yToolTip);
+      }
+    }
+
+    @Override
+    public void exit() {
+      if (getView() != null) {
+        getView().deleteFeedback();
+      }
+      this.piece = null;
+      this.wall = null;
+      this.side = null;
+    }
+
+    private void showFeedback() {
+      if (feedbackDisplayed) {
+        PlanView planView = getView();
+        if (this.newPiece) {
+          planView.setDraggedItemsFeedback(Arrays.asList(new Selectable [] {this.piece}));
+        }
+        planView.setDimensionLinesFeedback(getDimensionLinesAlongWall(this.piece, this.wall));
+      }
+    }
+
+    @Override
+    public void updateEditableProperty(EditableProperty editableProperty, Object value) {
+      if (!(value instanceof Number)) {
+        return;
+      }
+      float number = Math.min(((Number)value).floatValue(), preferences.getLengthUnit().getMaximumLength());
+      switch (editableProperty) {
+        case DISTANCE :
+          if (number < 0) {
+            return;
+          }
+          this.distance = number;
+          break;
+        case WIDTH :
+          if (number <= 0) {
+            return;
+          }
+          this.width = number;
+          break;
+        case HEIGHT :
+          if (number <= 0) {
+            return;
+          }
+          this.height = number;
+          break;
+        case ELEVATION :
+          if (number < 0) {
+            return;
+          }
+          this.elevation = number;
+          break;
+        default :
+          return;
+      }
+      updatePiece();
+    }
+
+    /**
+     * Applies the typed values to the edited piece.
+     */
+    private void updatePiece() {
+      if (this.piece.isResizable()) {
+        this.piece.setWidth(this.width);
+        this.piece.setWidthInPlan(this.width);
+        this.piece.setHeight(this.height);
+        this.piece.setHeightInPlan(this.height);
+      }
+      this.piece.setElevation(this.elevation);
+      double start = this.referenceAtStart
+          ? this.distance
+          : this.side.length - this.distance - this.piece.getWidthInPlan();
+      placeDoorOrWindowAlongWallSide(this.piece, this.side, start);
+      showFeedback();
+    }
+
+    /**
+     * Ends direct entry and keeps the typed values.
+     */
+    private void validate() {
+      HomePieceOfFurniture piece = this.piece;
+      if (this.newPiece) {
+        setState(getDoorOrWindowCreationState());
+        addFurniture(Arrays.asList(new HomePieceOfFurniture [] {piece}));
+      } else {
+        PieceGeometry oldGeometry = this.oldGeometry;
+        PieceGeometry newGeometry = new PieceGeometry(piece);
+        setState(getSelectionState());
+        postDoorOrWindowGeometryChange(new HomePieceOfFurniture [] {piece},
+            new PieceGeometry [] {oldGeometry}, new PieceGeometry [] {newGeometry},
+            "undoPlaceDoorOrWindowName");
+      }
+    }
+
+    @Override
+    public void setEditionActivated(boolean editionActivated) {
+      if (!editionActivated) {
+        validate();
+      }
+    }
+
+    @Override
+    public void pressMouse(float x, float y, int clickCount,
+                           boolean shiftDown, boolean duplicationActivated) {
+      validate();
+    }
+
+    @Override
+    public void escape() {
+      if (!this.newPiece) {
+        this.oldGeometry.restore(this.piece);
+      }
+      setState(this.newPiece
+          ? getDoorOrWindowCreationState()
+          : getSelectionState());
+    }
+
+    @Override
+    public void setMode(Mode mode) {
+      escape();
+      PlanController.this.setMode(mode);
+    }
+  }
+
   // ControllerState subclasses
 
   /**
@@ -9976,6 +10942,8 @@ public class PlanController extends FurnitureController implements Controller {
         setState(getDimensionLineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 
@@ -10016,6 +10984,18 @@ public class PlanController extends FurnitureController implements Controller {
     @Override
     public Mode getMode() {
       return Mode.SELECTION;
+    }
+
+    @Override
+    public boolean startDirectEntry() {
+      return startSelectedDoorOrWindowDirectEntry();
+    }
+
+    @Override
+    public void setEditionActivated(boolean editionActivated) {
+      if (editionActivated) {
+        startSelectedDoorOrWindowDirectEntry();
+      }
     }
 
     @Override
@@ -10760,6 +11740,8 @@ public class PlanController extends FurnitureController implements Controller {
         setState(getDimensionLineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 
@@ -11198,6 +12180,8 @@ public class PlanController extends FurnitureController implements Controller {
         setState(getDimensionLineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 
@@ -13500,6 +14484,8 @@ private void addWallsAroundRoom(Room room, List<Wall> newWalls) {
         setState(getPolylineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 
@@ -14734,6 +15720,8 @@ private void addWallsAroundRoom(Room room, List<Wall> newWalls) {
         setState(getDimensionLineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 
@@ -15995,6 +16983,8 @@ private void addWallsAroundRoom(Room room, List<Wall> newWalls) {
         setState(getDimensionLineCreationState());
       } else if (mode == Mode.LABEL_CREATION) {
         setState(getLabelCreationState());
+      } else if (mode == Mode.DOOR_OR_WINDOW_CREATION) {
+        setState(getDoorOrWindowCreationState());
       }
     }
 

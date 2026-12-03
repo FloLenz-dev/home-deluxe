@@ -365,6 +365,7 @@ public class HomeController implements Controller {
     homeView.setEnabled(HomeView.ActionType.CREATE_POLYLINES, viewableLevel);
     homeView.setEnabled(HomeView.ActionType.CREATE_DIMENSION_LINES, viewableLevel);
     homeView.setEnabled(HomeView.ActionType.CREATE_LABELS, viewableLevel);
+    homeView.setEnabled(HomeView.ActionType.CREATE_DOORS_AND_WINDOWS, viewableLevel);
   }
 
   /**
@@ -932,6 +933,8 @@ public class HomeController implements Controller {
         homeSelectionContainsOneCopiableItemOrMore);
     view.setEnabled(HomeView.ActionType.ROTATE_CLOCKWISE, !modificationState);
     view.setEnabled(HomeView.ActionType.ROTATE_COUNTERCLOCKWISE, !modificationState);
+    view.setEnabled(HomeView.ActionType.FLIP_DOOR_OR_WINDOW_HINGE, homeSelectionContainsFurniture && !modificationState);
+    view.setEnabled(HomeView.ActionType.FLIP_DOOR_OR_WINDOW_OPENING, homeSelectionContainsFurniture && !modificationState);
     view.setEnabled(HomeView.ActionType.JOIN_WALLS,
         homeSelectionContainsOneOrTwoWallsWithOneFreeEnd);
     view.setEnabled(HomeView.ActionType.REVERSE_WALL_DIRECTION,
@@ -2928,6 +2931,8 @@ public class HomeController implements Controller {
         actionKey = HomeView.ActionType.CREATE_DIMENSION_LINES.name();
       } else if (mode == PlanController.Mode.LABEL_CREATION) {
         actionKey = HomeView.ActionType.CREATE_LABELS.name();
+      } else if (mode == PlanController.Mode.DOOR_OR_WINDOW_CREATION) {
+        actionKey = HomeView.ActionType.CREATE_DOORS_AND_WINDOWS.name();
       } else {
         actionKey = null;
       }

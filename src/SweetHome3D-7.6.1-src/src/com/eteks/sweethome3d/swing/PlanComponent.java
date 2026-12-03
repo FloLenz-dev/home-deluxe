@@ -229,7 +229,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       ACTIVATE_ALIGNMENT, DEACTIVATE_ALIGNMENT,
       ACTIVATE_DUPLICATION, DEACTIVATE_DUPLICATION,
       ACTIVATE_EDITIION, DEACTIVATE_EDITIION, TOGGLE_WALL_LENGTHS,
-      ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE}
+      ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE, FLIP_DOOR_OR_WINDOW_HINGE, FLIP_DOOR_OR_WINDOW_OPENING,
+      NEXT_OPENING_TEMPLATE, PREVIOUS_OPENING_TEMPLATE}
 
   /**
    * Indicator types that may be displayed on selected items.
@@ -297,6 +298,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   private List<DimensionLine>   dimensionLinesFeedback;
   private Wall                  hoveredWall;
   private boolean               wallLengthsVisible;
+  private boolean               hoveredWallLeftSide;
   private boolean               selectionScrollUpdated;
   private boolean               wallsDoorsOrWindowsModification;
   private JToolTip              toolTip;
@@ -1335,9 +1337,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
             }
           }
           int buttonsDownMask = MouseEvent.BUTTON1_DOWN_MASK | MouseEvent.BUTTON2_DOWN_MASK | MouseEvent.BUTTON3_DOWN_MASK;
+          float xHover = convertXPixelToModel(ev.getX());
+          float yHover = convertYPixelToModel(ev.getY());
           updateHoveredWall((ev.getModifiersEx() & buttonsDownMask) == 0
-              ? getWallAt(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()))
-              : null);
+              ? getWallAt(xHover, yHover)
+              : null, xHover, yHover);
         }
 
         @Override
@@ -1496,6 +1500,24 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   }
 
   /**
+   * Updates the wall hovered by the mouse at (<code>x</code>, <code>y</code>)
+   * and the side of that wall where the mouse is.
+   */
+  private void updateHoveredWall(Wall wall, float x, float y) {
+    boolean leftSide = false;
+    if (wall != null) {
+      float [][] wallPoints = wall.getPoints();
+      leftSide = Line2D.ptLineDistSq(wallPoints [0][0], wallPoints [0][1], wallPoints [1][0], wallPoints [1][1], x, y)
+          <= Line2D.ptLineDistSq(wallPoints [2][0], wallPoints [2][1], wallPoints [3][0], wallPoints [3][1], x, y);
+    }
+    if (leftSide != this.hoveredWallLeftSide) {
+      this.hoveredWallLeftSide = leftSide;
+      repaint();
+    }
+    updateHoveredWall(wall);
+  }
+
+  /**
    * Sets whether the length of all walls should be displayed in the plan.
    */
   public void setWallLengthsVisible(boolean wallLengthsVisible) {
@@ -1527,7 +1549,9 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
               && !ev.isAltDown()
               && !ev.isMetaDown()
               && (controller.getMode() == PlanController.Mode.WALL_CREATION
-                  || controller.getMode() == PlanController.Mode.ROOM_CREATION)
+                  || controller.getMode() == PlanController.Mode.ROOM_CREATION
+                  || controller.getMode() == PlanController.Mode.DOOR_OR_WINDOW_CREATION
+                  || controller.getMode() == PlanController.Mode.SELECTION)
               && controller.startDirectEntry()
               && toolTipKeyListener != null) {
             // Forward the typed character to the first edited field
@@ -1561,6 +1585,10 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     inputMap.put(KeyStroke.getKeyStroke("L"), ActionType.TOGGLE_WALL_LENGTHS);
     inputMap.put(KeyStroke.getKeyStroke("R"), ActionType.ROTATE_CLOCKWISE);
     inputMap.put(KeyStroke.getKeyStroke("shift R"), ActionType.ROTATE_COUNTERCLOCKWISE);
+    inputMap.put(KeyStroke.getKeyStroke("F"), ActionType.FLIP_DOOR_OR_WINDOW_HINGE);
+    inputMap.put(KeyStroke.getKeyStroke("shift F"), ActionType.FLIP_DOOR_OR_WINDOW_OPENING);
+    inputMap.put(KeyStroke.getKeyStroke("T"), ActionType.NEXT_OPENING_TEMPLATE);
+    inputMap.put(KeyStroke.getKeyStroke("shift T"), ActionType.PREVIOUS_OPENING_TEMPLATE);
 
     if (OperatingSystem.isMacOSX()) {
       // Under Mac OS X, duplication with Alt key
@@ -1789,6 +1817,30 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     actionMap.put(ActionType.ROTATE_COUNTERCLOCKWISE, new AbstractAction() {
         public void actionPerformed(ActionEvent ev) {
           controller.rotateCounterclockwise();
+        }
+      });
+    actionMap.put(ActionType.FLIP_DOOR_OR_WINDOW_HINGE, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          controller.flipSelectedDoorsOrWindowsHinge();
+        }
+      });
+    actionMap.put(ActionType.FLIP_DOOR_OR_WINDOW_OPENING, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          controller.flipSelectedDoorsOrWindowsOpening();
+        }
+      });
+    actionMap.put(ActionType.NEXT_OPENING_TEMPLATE, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          if (controller.getMode() == PlanController.Mode.DOOR_OR_WINDOW_CREATION) {
+            controller.selectNextOpeningTemplate(1);
+          }
+        }
+      });
+    actionMap.put(ActionType.PREVIOUS_OPENING_TEMPLATE, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          if (controller.getMode() == PlanController.Mode.DOOR_OR_WINDOW_CREATION) {
+            controller.selectNextOpeningTemplate(-1);
+          }
         }
       });
   }
@@ -3207,6 +3259,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         if (wall != hoveredWall
             && isViewableAtLevel(wall, level)) {
           paintWallLength(g2D, wall, dimensionLines, planScale, backgroundColor, foregroundColor);
+          addWallOpeningDimensionLines(wall, !isWallLengthOnLeftSide(wall), level, dimensionLines, planScale);
         }
       }
       paintWallLengthDimensionLines(g2D, dimensionLines, level, extensionLineStroke, planScale,
@@ -3215,6 +3268,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     if (hoveredWall != null) {
       List<DimensionLine> dimensionLines = new ArrayList<DimensionLine>();
       paintWallLength(g2D, hoveredWall, dimensionLines, planScale, backgroundColor, hoveredWallColor);
+      addWallOpeningDimensionLines(hoveredWall, this.hoveredWallLeftSide, level, dimensionLines, planScale);
       paintWallLengthDimensionLines(g2D, dimensionLines, level, extensionLineStroke, planScale,
           backgroundColor, hoveredWallColor);
     }
@@ -3274,6 +3328,144 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       g2D.setPaint(color);
       paintText(g2D, DimensionLine.class, lengthText, style, backgroundColor.getRGB(),
           x, y + style.getFontSize() / 3, (float)textAngle, g2D.getFont());
+    }
+  }
+
+  /**
+   * Returns <code>true</code> if the length of a straight wall is displayed along its left side.
+   */
+  private boolean isWallLengthOnLeftSide(Wall wall) {
+    // Wall length is displayed at the right of the wall direction (see paintWallLength)
+    double angle = Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart());
+    double xLength = Math.sin(angle);
+    double yLength = -Math.cos(angle);
+    float [][] wallPoints = wall.getPoints();
+    double xLeft = (wallPoints [0][0] + wallPoints [1][0]) / 2 - (wall.getXStart() + wall.getXEnd()) / 2;
+    double yLeft = (wallPoints [0][1] + wallPoints [1][1]) / 2 - (wall.getYStart() + wall.getYEnd()) / 2;
+    return xLeft * xLength + yLeft * yLength > 0;
+  }
+
+  /**
+   * Returns the visible doors and windows placed in the given straight wall.
+   */
+  private List<HomePieceOfFurniture> getDoorsAndWindowsInWall(Wall wall, Level level) {
+    List<HomePieceOfFurniture> doorsAndWindows = new ArrayList<HomePieceOfFurniture>();
+    double length = wall.getStartPointToEndPointDistance();
+    double wallAngle = Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart());
+    double cos = Math.cos(wallAngle);
+    double sin = Math.sin(wallAngle);
+    List<HomePieceOfFurniture> furniture = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece instanceof HomeFurnitureGroup) {
+        furniture.addAll(((HomeFurnitureGroup)piece).getAllFurniture());
+      } else {
+        furniture.add(piece);
+      }
+    }
+    for (HomePieceOfFurniture piece : furniture) {
+      if (piece.isDoorOrWindow()
+          && piece.isVisible()
+          && isViewableAtLevel(piece, level)
+          && Math.abs(Math.sin(piece.getAngle() - wallAngle)) < 1E-3) {
+        double along = (piece.getX() - wall.getXStart()) * cos + (piece.getY() - wall.getYStart()) * sin;
+        double distance = Line2D.ptLineDist(wall.getXStart(), wall.getYStart(),
+            wall.getXEnd(), wall.getYEnd(), piece.getX(), piece.getY());
+        if (along >= -1E-3
+            && along <= length + 1E-3
+            && distance < wall.getThickness() / 2 + piece.getDepthInPlan() / 2) {
+          doorsAndWindows.add(piece);
+        }
+      }
+    }
+    return doorsAndWindows;
+  }
+
+  /**
+   * Adds to <code>dimensionLines</code> the lengths of the parts of a straight wall side
+   * separated by its doors and windows, and the widths of these doors and windows.
+   */
+  private void addWallOpeningDimensionLines(Wall wall, boolean leftSide, Level level,
+                                            List<DimensionLine> dimensionLines, float planScale) {
+    Float arcExtent = wall.getArcExtent();
+    double wallLength = wall.getStartPointToEndPointDistance();
+    if ((arcExtent != null && arcExtent.floatValue() != 0)
+        || wallLength <= 0) {
+      return;
+    }
+    List<HomePieceOfFurniture> doorsAndWindows = getDoorsAndWindowsInWall(wall, level);
+    if (doorsAndWindows.isEmpty()) {
+      return;
+    }
+    double cos = (wall.getXEnd() - wall.getXStart()) / wallLength;
+    double sin = (wall.getYEnd() - wall.getYStart()) / wallLength;
+    float [][] wallPoints = wall.getPoints();
+    float [] sideStart = leftSide ? wallPoints [0] : wallPoints [3];
+    float [] sideEnd   = leftSide ? wallPoints [1] : wallPoints [2];
+    double sideLength = (sideEnd [0] - sideStart [0]) * cos + (sideEnd [1] - sideStart [1]) * sin;
+    // Compute the intervals covered by doors and windows along the side
+    List<double []> intervals = new ArrayList<double []>();
+    for (HomePieceOfFurniture piece : doorsAndWindows) {
+      double min = Double.MAX_VALUE;
+      double max = -Double.MAX_VALUE;
+      for (float [] point : piece.getPoints()) {
+        double abscissa = (point [0] - sideStart [0]) * cos + (point [1] - sideStart [1]) * sin;
+        min = Math.min(min, abscissa);
+        max = Math.max(max, abscissa);
+      }
+      min = Math.max(0, min);
+      max = Math.min(sideLength, max);
+      if (max > min) {
+        intervals.add(new double [] {min, max});
+      }
+    }
+    Collections.sort(intervals, new Comparator<double []>() {
+        public int compare(double [] interval1, double [] interval2) {
+          return Double.compare(interval1 [0], interval2 [0]);
+        }
+      });
+    List<Double> abscissas = new ArrayList<Double>();
+    abscissas.add(0.);
+    double [] mergedInterval = null;
+    for (double [] interval : intervals) {
+      if (mergedInterval != null
+          && interval [0] <= mergedInterval [1]) {
+        mergedInterval [1] = Math.max(mergedInterval [1], interval [1]);
+      } else {
+        if (mergedInterval != null) {
+          abscissas.add(mergedInterval [0]);
+          abscissas.add(mergedInterval [1]);
+        }
+        mergedInterval = interval.clone();
+      }
+    }
+    if (mergedInterval != null) {
+      abscissas.add(mergedInterval [0]);
+      abscissas.add(mergedInterval [1]);
+    }
+    abscissas.add(sideLength);
+
+    // Place dimension lines out of the wall side, further if the wall length is displayed on the same side
+    double xNormal = (sideStart [0] + sideEnd [0]) / 2 - (wall.getXStart() + wall.getXEnd()) / 2;
+    double yNormal = (sideStart [1] + sideEnd [1]) / 2 - (wall.getYStart() + wall.getYEnd()) / 2;
+    float distance = (leftSide == isWallLengthOnLeftSide(wall) ? 28 : 10) / planScale;
+    float offset = -sin * xNormal + cos * yNormal >= 0 ? distance : -distance;
+    double angle = Math.atan2(sin, cos);
+    boolean reversed = angle >= Math.PI / 2 - 1E-3 || angle < -Math.PI / 2 - 1E-3;
+    for (int i = 0; i < abscissas.size() - 1; i++) {
+      double start = abscissas.get(i);
+      double end = abscissas.get(i + 1);
+      if (end - start > 0.05) {
+        float xStart = (float)(sideStart [0] + start * cos);
+        float yStart = (float)(sideStart [1] + start * sin);
+        float xEnd = (float)(sideStart [0] + end * cos);
+        float yEnd = (float)(sideStart [1] + end * sin);
+        DimensionLine dimensionLine = reversed
+            // Reverse dimension line to keep its text readable
+            ? new DimensionLine(xEnd, yEnd, xStart, yStart, -offset)
+            : new DimensionLine(xStart, yStart, xEnd, yEnd, offset);
+        dimensionLine.setLevel(wall.getLevel());
+        dimensionLines.add(dimensionLine);
+      }
     }
   }
 

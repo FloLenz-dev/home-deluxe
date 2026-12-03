@@ -224,6 +224,10 @@ import com.eteks.sweethome3d.viewcontroller.PlanController.Mode;
 import com.eteks.sweethome3d.viewcontroller.PlanView;
 import com.eteks.sweethome3d.viewcontroller.View;
 import com.eteks.sweethome3d.viewcontroller.View3D;
+import javax.swing.DefaultComboBoxModel;
+import com.eteks.sweethome3d.model.HomeDoorOrWindow;
+import com.eteks.sweethome3d.model.PieceOfFurniture;
+import com.eteks.sweethome3d.viewcontroller.OpeningTemplate;
 
 /**
  * The MVC view that edits a home.
@@ -483,6 +487,8 @@ public class HomePane extends JRootPane implements HomeView {
           preferences, controller, "setMode", PlanController.Mode.DIMENSION_LINE_CREATION);
       createToggleAction(ActionType.CREATE_LABELS, planController.getMode() == PlanController.Mode.LABEL_CREATION, modeGroup,
           preferences, controller, "setMode", PlanController.Mode.LABEL_CREATION);
+      createToggleAction(ActionType.CREATE_DOORS_AND_WINDOWS, planController.getMode() == PlanController.Mode.DOOR_OR_WINDOW_CREATION, modeGroup,
+          preferences, controller, "setMode", PlanController.Mode.DOOR_OR_WINDOW_CREATION);
       createAction(ActionType.DELETE_SELECTION, preferences, planController, "deleteSelection");
       createAction(ActionType.LOCK_BASE_PLAN, preferences, planController, "lockBasePlan");
       createAction(ActionType.UNLOCK_BASE_PLAN, preferences, planController, "unlockBasePlan");
@@ -492,6 +498,8 @@ public class HomePane extends JRootPane implements HomeView {
       createAction(ActionType.FLIP_VERTICALLY, preferences, planController, "flipVertically");
       createAction(ActionType.ROTATE_CLOCKWISE, preferences, planController, "rotateClockwise");
       createAction(ActionType.ROTATE_COUNTERCLOCKWISE, preferences, planController, "rotateCounterclockwise");
+      createAction(ActionType.FLIP_DOOR_OR_WINDOW_HINGE, preferences, planController, "flipSelectedDoorsOrWindowsHinge");
+      createAction(ActionType.FLIP_DOOR_OR_WINDOW_OPENING, preferences, planController, "flipSelectedDoorsOrWindowsOpening");
       createAction(ActionType.MODIFY_COMPASS, preferences, planController, "modifyCompass");
       createAction(ActionType.MODIFY_WALL, preferences, planController, "modifySelectedWalls");
       createAction(ActionType.JOIN_WALLS, preferences, planController, "joinSelectedWalls");
@@ -918,6 +926,7 @@ public class HomePane extends JRootPane implements HomeView {
             setToggleButtonModelSelected(ActionType.CREATE_POLYLINES, mode == PlanController.Mode.POLYLINE_CREATION);
             setToggleButtonModelSelected(ActionType.CREATE_DIMENSION_LINES, mode == PlanController.Mode.DIMENSION_LINE_CREATION);
             setToggleButtonModelSelected(ActionType.CREATE_LABELS, mode == PlanController.Mode.LABEL_CREATION);
+            setToggleButtonModelSelected(ActionType.CREATE_DOORS_AND_WINDOWS, mode == PlanController.Mode.DOOR_OR_WINDOW_CREATION);
           }
         });
   }
@@ -1262,6 +1271,10 @@ public class HomePane extends JRootPane implements HomeView {
     addToggleActionToMenu(ActionType.CREATE_POLYLINES, true, planMenu);
     addToggleActionToMenu(ActionType.CREATE_DIMENSION_LINES, true, planMenu);
     addToggleActionToMenu(ActionType.CREATE_LABELS, true, planMenu);
+    addToggleActionToMenu(ActionType.CREATE_DOORS_AND_WINDOWS, true, planMenu);
+    if (controller.getPlanController() != null) {
+      planMenu.add(createOpeningTemplatesMenu(home, controller.getPlanController(), preferences));
+    }
     planMenu.addSeparator();
     JMenuItem lockUnlockBasePlanMenuItem = createLockUnlockBasePlanMenuItem(home, false);
     if (lockUnlockBasePlanMenuItem != null) {
@@ -1271,6 +1284,8 @@ public class HomePane extends JRootPane implements HomeView {
     addActionToMenu(ActionType.FLIP_VERTICALLY, planMenu);
     addActionToMenu(ActionType.ROTATE_CLOCKWISE, planMenu);
     addActionToMenu(ActionType.ROTATE_COUNTERCLOCKWISE, planMenu);
+    addActionToMenu(ActionType.FLIP_DOOR_OR_WINDOW_HINGE, planMenu);
+    addActionToMenu(ActionType.FLIP_DOOR_OR_WINDOW_OPENING, planMenu);
     addActionToMenu(ActionType.MODIFY_COMPASS, planMenu);
     addActionToMenu(ActionType.MODIFY_WALL, planMenu);
     addActionToMenu(ActionType.JOIN_WALLS, planMenu);
@@ -2566,6 +2581,152 @@ public class HomePane extends JRootPane implements HomeView {
   }
 
   /**
+   * Returns a combo box that lists the door and window templates of the plan controller.
+   * Choosing a template activates the door and window creation mode.
+   */
+  private JComponent createOpeningTemplateComboBox(final PlanController planController,
+                                                   UserPreferences preferences) {
+    final JComboBox templateComboBox = new JComboBox();
+    templateComboBox.setFocusable(false);
+    templateComboBox.setToolTipText(preferences.getLocalizedString(HomePane.class, "openingTemplateComboBox.tooltip"));
+    final boolean [] updating = {false};
+    final Runnable updater = new Runnable() {
+        public void run() {
+          updating [0] = true;
+          templateComboBox.setModel(new DefaultComboBoxModel(planController.getOpeningTemplates().toArray()));
+          int index = planController.getSelectedOpeningTemplateIndex();
+          if (index >= 0) {
+            templateComboBox.setSelectedIndex(index);
+          }
+          templateComboBox.setMaximumSize(templateComboBox.getPreferredSize());
+          updating [0] = false;
+        }
+      };
+    updater.run();
+    templateComboBox.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          if (!updating [0]
+              && templateComboBox.getSelectedIndex() >= 0) {
+            planController.setSelectedOpeningTemplateIndex(templateComboBox.getSelectedIndex());
+            controller.setMode(PlanController.Mode.DOOR_OR_WINDOW_CREATION);
+          }
+        }
+      });
+    planController.addPropertyChangeListener(PlanController.Property.OPENING_TEMPLATES,
+        new PropertyChangeListener() {
+          public void propertyChange(PropertyChangeEvent ev) {
+            updater.run();
+          }
+        });
+    return templateComboBox;
+  }
+
+  /**
+   * Returns a menu that lists the door and window templates and the actions to manage them.
+   */
+  private JMenu createOpeningTemplatesMenu(final Home home,
+                                           final PlanController planController,
+                                           final UserPreferences preferences) {
+    final JMenu menu = new JMenu(preferences.getLocalizedString(HomePane.class, "openingTemplatesMenu.text"));
+    // Add a temporary item to keep menu from being removed as an empty menu
+    menu.add(new JMenuItem(preferences.getLocalizedString(HomePane.class, "resetOpeningTemplatesMenuItem.text")));
+    menu.addMenuListener(new MenuListener() {
+        public void menuSelected(MenuEvent ev) {
+          menu.removeAll();
+          List<OpeningTemplate> templates = planController.getOpeningTemplates();
+          int selectedIndex = planController.getSelectedOpeningTemplateIndex();
+          ButtonGroup group = new ButtonGroup();
+          for (int i = 0; i < templates.size(); i++) {
+            final int index = i;
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(templates.get(i).getName(), i == selectedIndex);
+            item.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent ev) {
+                  planController.setSelectedOpeningTemplateIndex(index);
+                  controller.setMode(PlanController.Mode.DOOR_OR_WINDOW_CREATION);
+                }
+              });
+            group.add(item);
+            menu.add(item);
+          }
+          if (!templates.isEmpty()) {
+            menu.addSeparator();
+          }
+          JMenuItem addItem = new JMenuItem(preferences.getLocalizedString(HomePane.class, "addOpeningTemplateMenuItem.text"));
+          addItem.setEnabled(getOpeningTemplateSource(home) != null);
+          addItem.addActionListener(new ActionListener() {
+              public void actionPerformed(ActionEvent ev) {
+                addOpeningTemplate(home, planController, preferences);
+              }
+            });
+          menu.add(addItem);
+          OpeningTemplate selectedTemplate = planController.getSelectedOpeningTemplate();
+          JMenuItem removeItem = new JMenuItem(String.format(
+              preferences.getLocalizedString(HomePane.class, "removeOpeningTemplateMenuItem.text"),
+              selectedTemplate != null ? selectedTemplate.getName() : ""));
+          removeItem.setEnabled(selectedTemplate != null);
+          removeItem.addActionListener(new ActionListener() {
+              public void actionPerformed(ActionEvent ev) {
+                planController.removeOpeningTemplate(planController.getSelectedOpeningTemplateIndex());
+              }
+            });
+          menu.add(removeItem);
+          JMenuItem resetItem = new JMenuItem(preferences.getLocalizedString(HomePane.class, "resetOpeningTemplatesMenuItem.text"));
+          resetItem.addActionListener(new ActionListener() {
+              public void actionPerformed(ActionEvent ev) {
+                planController.resetOpeningTemplates();
+              }
+            });
+          menu.add(resetItem);
+        }
+
+        public void menuDeselected(MenuEvent ev) {
+        }
+
+        public void menuCanceled(MenuEvent ev) {
+        }
+      });
+    return menu;
+  }
+
+  /**
+   * Returns the door or window selected in plan or in the furniture catalog, or <code>null</code>.
+   */
+  private PieceOfFurniture getOpeningTemplateSource(Home home) {
+    List<Selectable> selectedItems = home.getSelectedItems();
+    if (selectedItems.size() == 1
+        && selectedItems.get(0) instanceof HomeDoorOrWindow) {
+      return (PieceOfFurniture)selectedItems.get(0);
+    }
+    List<CatalogPieceOfFurniture> catalogSelection = this.controller.getFurnitureCatalogController().getSelectedFurniture();
+    if (catalogSelection.size() == 1
+        && catalogSelection.get(0).isDoorOrWindow()) {
+      return catalogSelection.get(0);
+    }
+    return null;
+  }
+
+  /**
+   * Adds a template built from the selected door or window after asking its name.
+   */
+  private void addOpeningTemplate(Home home, PlanController planController, UserPreferences preferences) {
+    PieceOfFurniture source = getOpeningTemplateSource(home);
+    if (source == null) {
+      return;
+    }
+    java.text.Format format = preferences.getLengthUnit().getFormat();
+    String defaultName = source.getName() + " " + format.format(source.getWidth())
+        + "\u00d7" + format.format(source.getHeight());
+    Object name = JOptionPane.showInputDialog(this,
+        preferences.getLocalizedString(HomePane.class, "addOpeningTemplate.message"),
+        preferences.getLocalizedString(HomePane.class, "addOpeningTemplate.title"),
+        JOptionPane.QUESTION_MESSAGE, null, null, defaultName);
+    if (name != null
+        && name.toString().trim().length() > 0) {
+      planController.addOpeningTemplate(name.toString().trim(), source);
+    }
+  }
+
+  /**
    * Returns the tool bar displayed in this pane.
    */
   private JToolBar createToolBar(Home home, UserPreferences preferences) {
@@ -2600,6 +2761,11 @@ public class HomePane extends JRootPane implements HomeView {
     addToggleActionToToolBar(ActionType.CREATE_POLYLINES, toolBar);
     addToggleActionToToolBar(ActionType.CREATE_DIMENSION_LINES, toolBar);
     addToggleActionToToolBar(ActionType.CREATE_LABELS, toolBar);
+    addToggleActionToToolBar(ActionType.CREATE_DOORS_AND_WINDOWS, toolBar);
+    if (this.controller.getPlanController() != null
+        && getActionMap().get(ActionType.CREATE_DOORS_AND_WINDOWS) != null) {
+      toolBar.add(createOpeningTemplateComboBox(this.controller.getPlanController(), preferences));
+    }
     if (previousCount != toolBar.getComponentCount()) {
       toolBar.add(Box.createRigidArea(new Dimension(2, 2)));
       previousCount = toolBar.getComponentCount();
@@ -3380,6 +3546,7 @@ public class HomePane extends JRootPane implements HomeView {
       addToggleActionToPopupMenu(ActionType.CREATE_POLYLINES, true, planViewPopup);
       addToggleActionToPopupMenu(ActionType.CREATE_DIMENSION_LINES, true, planViewPopup);
       addToggleActionToPopupMenu(ActionType.CREATE_LABELS, true, planViewPopup);
+      addToggleActionToPopupMenu(ActionType.CREATE_DOORS_AND_WINDOWS, true, planViewPopup);
       planViewPopup.addSeparator();
       JMenuItem lockUnlockBasePlanMenuItem = createLockUnlockBasePlanMenuItem(home, true);
       if (lockUnlockBasePlanMenuItem != null) {
@@ -3389,6 +3556,8 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.FLIP_VERTICALLY, planViewPopup);
       addActionToPopupMenu(ActionType.ROTATE_CLOCKWISE, planViewPopup);
       addActionToPopupMenu(ActionType.ROTATE_COUNTERCLOCKWISE, planViewPopup);
+      addActionToPopupMenu(ActionType.FLIP_DOOR_OR_WINDOW_HINGE, planViewPopup);
+      addActionToPopupMenu(ActionType.FLIP_DOOR_OR_WINDOW_OPENING, planViewPopup);
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, planViewPopup);
       addActionToPopupMenu(ActionType.GROUP_FURNITURE, planViewPopup);
       addActionToPopupMenu(ActionType.UNGROUP_FURNITURE, planViewPopup);
