@@ -228,7 +228,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       TOGGLE_MAGNETISM_ON, TOGGLE_MAGNETISM_OFF,
       ACTIVATE_ALIGNMENT, DEACTIVATE_ALIGNMENT,
       ACTIVATE_DUPLICATION, DEACTIVATE_DUPLICATION,
-      ACTIVATE_EDITIION, DEACTIVATE_EDITIION, TOGGLE_WALL_LENGTHS}
+      ACTIVATE_EDITIION, DEACTIVATE_EDITIION, TOGGLE_WALL_LENGTHS,
+      ROTATE_CLOCKWISE, ROTATE_COUNTERCLOCKWISE}
 
   /**
    * Indicator types that may be displayed on selected items.
@@ -1558,6 +1559,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     inputMap.put(KeyStroke.getKeyStroke("ENTER"), ActionType.ACTIVATE_EDITIION);
     inputMap.put(KeyStroke.getKeyStroke("shift ENTER"), ActionType.ACTIVATE_EDITIION);
     inputMap.put(KeyStroke.getKeyStroke("L"), ActionType.TOGGLE_WALL_LENGTHS);
+    inputMap.put(KeyStroke.getKeyStroke("R"), ActionType.ROTATE_CLOCKWISE);
+    inputMap.put(KeyStroke.getKeyStroke("shift R"), ActionType.ROTATE_COUNTERCLOCKWISE);
 
     if (OperatingSystem.isMacOSX()) {
       // Under Mac OS X, duplication with Alt key
@@ -1776,6 +1779,16 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     actionMap.put(ActionType.TOGGLE_WALL_LENGTHS, new AbstractAction() {
         public void actionPerformed(ActionEvent ev) {
           setWallLengthsVisible(!isWallLengthsVisible());
+        }
+      });
+    actionMap.put(ActionType.ROTATE_CLOCKWISE, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          controller.rotateClockwise();
+        }
+      });
+    actionMap.put(ActionType.ROTATE_COUNTERCLOCKWISE, new AbstractAction() {
+        public void actionPerformed(ActionEvent ev) {
+          controller.rotateCounterclockwise();
         }
       });
   }

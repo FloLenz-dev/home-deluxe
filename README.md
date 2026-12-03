@@ -43,12 +43,34 @@ Das klassische Zeichnen von Räumen Punkt für Punkt funktioniert weiterhin.
 
 Angezeigt wird die Länge der Wandmittellinie, bei Rundwänden die Bogenlänge. Die Maße sind nur eine Anzeige: Sie werden weder gespeichert noch gedruckt.
 
+### Räume samt Wänden verschieben
+
+Einen Raum (oder mehrere markierte Räume) anklicken und ziehen oder mit den **Pfeiltasten** bewegen: Die Wände entlang der Raumseiten wandern mit, ebenso Türen und Fenster in diesen Wänden.
+
+- Erkannt werden Wände, an denen eine Raumseite entlangläuft: auf der Wandmitte, an der Wandseite oder bis 5 cm daneben. Auch von Hand gezeichnete Räume funktionieren also.
+- **Gemeinsame Wand** mit einem Raum, der nicht mitbewegt wird: Sie wird geteilt. Eine Kopie bleibt beim Nachbarraum stehen, das Original wandert mit.
+- Wände anderer Räume, die an den verschobenen Wänden hängen, bleiben stehen. Die Verbindung wird gelöst.
+- Möbel im Raum und Rundwände bleiben stehen.
+- Nicht auf die Flächen- oder Namensbeschriftung in der Raummitte klicken: Dort verschiebt man (wie im Original) nur die Beschriftung.
+- **Strg+Z** macht das Verschieben in einem Schritt rückgängig, samt Wandkopien und Verbindungen.
+
+### Plan um 90° drehen
+
+- **Taste R** (im Plan) oder Menü *Plan → Um 90° im Uhrzeigersinn drehen*.
+- **Umschalt+R** dreht gegen den Uhrzeigersinn.
+- Ist etwas markiert, dreht sich nur die Auswahl. Sonst dreht sich der ganze Plan (alle Ebenen, mitsamt Kompass).
+- Beschriftungen bleiben waagerecht lesbar.
+
+### Letzten Plan beim Start öffnen
+
+Beim Start wird automatisch der zuletzt geöffnete Plan geladen. Existiert die Datei nicht mehr, wird der nächste aus der Liste der zuletzt geöffneten Pläne genommen. Ist auch das nicht möglich, startet das Programm wie gewohnt mit einem leeren Plan.
+
 ## Ordner
 
 | Ordner | Inhalt |
 |---|---|
 | `src\SweetHome3D-7.6.1-src\src\` | Java-Quellcode inkl. Änderungen (Dateien in ISO-8859-1 kodiert!) |
-| `patches\` | Patch-Skript und Tests (`QuickDrawingCheck.java`, `RenderPlanCheck.java` für die Plan-Darstellung) |
+| `patches\` | Patch-Skript und Tests (`QuickDrawingCheck.java`, `RenderPlanCheck.java` für die Plan-Darstellung, `RoomMoveCheck.java` zum Nachstellen des Raum-Verschiebens an einer echten Plandatei) |
 | `app\` | Fertiges Programm (nicht im Repository, entsteht beim Bauen) |
 | `tools\` | JDK 17 und Apache Ant (nicht im Repository) |
 
@@ -71,9 +93,11 @@ mkdir -p ../../app && cp install/SweetHome3D-7.6.1.jar ../../app/SweetHome3D-Hom
 
 ## Geänderte Dateien
 
-- `viewcontroller/PlanController.java`: Direkteingabe und Rechteckräume
-- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe, Wandlängen beim Hovern und per Taste L
-- `swing/package*.properties`: Beschriftungen „Breite“ und „Tiefe“
+- `viewcontroller/PlanController.java`: Direkteingabe, Rechteckräume, Räume samt Wänden verschieben, Drehen um 90°
+- `swing/PlanComponent.java`: Zahleneingabe startet die Direkteingabe, Wandlängen beim Hovern und per Taste L, Drehen per R / Umschalt+R
+- `viewcontroller/HomeView.java`, `viewcontroller/HomeController.java`, `swing/HomePane.java`: Menüeinträge zum Drehen
+- `swing/package*.properties`, `viewcontroller/package*.properties`: Beschriftungen „Breite“, „Tiefe“ und Drehen
+- `SweetHome3D.java`: zuletzt geöffneten Plan beim Start laden
 - `SweetHome3DBootstrap.java`: Absturz beim Start behoben (fehlendes Paket `com.sm.sweethome3d`)
 
 ## Lizenz

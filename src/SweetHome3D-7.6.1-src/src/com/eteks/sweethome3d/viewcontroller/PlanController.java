@@ -1106,6 +1106,522 @@ public class PlanController extends FurnitureController implements Controller {
   }
 
   /**
+   * Rotates the selected items by 90 degrees clockwise, or the whole plan if nothing is selected.
+   */
+  public void rotateClockwise() {
+    rotateItemsQuarterTurn(true);
+  }
+
+  /**
+   * Rotates the selected items by 90 degrees counterclockwise, or the whole plan if nothing is selected.
+   */
+  public void rotateCounterclockwise() {
+    rotateItemsQuarterTurn(false);
+  }
+
+  private void rotateItemsQuarterTurn(boolean clockwise) {
+    if (this.state.isModificationState()) {
+      return;
+    }
+    List<Selectable> selectedItems = this.home.getSelectedItems();
+    List<Selectable> rotatedItems = new ArrayList<Selectable>();
+    if (selectedItems.isEmpty()) {
+      rotatedItems.addAll(this.home.getWalls());
+      rotatedItems.addAll(this.home.getRooms());
+      rotatedItems.addAll(this.home.getFurniture());
+      rotatedItems.addAll(this.home.getPolylines());
+      rotatedItems.addAll(this.home.getDimensionLines());
+      rotatedItems.addAll(this.home.getLabels());
+      rotatedItems.add(this.home.getCompass());
+    } else {
+      for (Selectable item : selectedItems) {
+        if (!(item instanceof Camera)) {
+          rotatedItems.add(item);
+        }
+      }
+    }
+    float minX = Float.MAX_VALUE;
+    float minY = Float.MAX_VALUE;
+    float maxX = -Float.MAX_VALUE;
+    float maxY = -Float.MAX_VALUE;
+    for (Selectable item : rotatedItems) {
+      if (!(item instanceof Compass)) {
+        for (float [] point : item.getPoints()) {
+          minX = Math.min(minX, point [0]);
+          minY = Math.min(minY, point [1]);
+          maxX = Math.max(maxX, point [0]);
+          maxY = Math.max(maxY, point [1]);
+        }
+      }
+    }
+    if (minX > maxX) {
+      // Nothing to rotate except the compass
+      return;
+    }
+    // Round center to keep integer coordinates integer
+    float xCenter = Math.round((minX + maxX) / 2);
+    float yCenter = Math.round((minY + maxY) / 2);
+    Selectable [] items = rotatedItems.toArray(new Selectable [rotatedItems.size()]);
+    doRotateItemsQuarterTurn(items, xCenter, yCenter, clockwise);
+    boolean allLevelsSelection = this.home.isAllLevelsSelection();
+    if (!selectedItems.isEmpty()) {
+      selectAndShowItems(selectedItems, allLevelsSelection);
+    }
+    this.undoSupport.postEdit(new QuarterTurnUndoableEdit(this, this.preferences, allLevelsSelection,
+        selectedItems.toArray(new Selectable [selectedItems.size()]), items, xCenter, yCenter, clockwise));
+  }
+
+  /**
+   * Undoable edit for items rotated by a quarter turn.
+   */
+  private static class QuarterTurnUndoableEdit extends LocalizedUndoableEdit {
+    private final PlanController controller;
+    private final boolean        allLevelsSelection;
+    private final Selectable []  selectedItems;
+    private final Selectable []  items;
+    private final float          xCenter;
+    private final float          yCenter;
+    private final boolean        clockwise;
+
+    public QuarterTurnUndoableEdit(PlanController controller, UserPreferences preferences,
+                                   boolean allLevelsSelection, Selectable [] selectedItems,
+                                   Selectable [] items, float xCenter, float yCenter, boolean clockwise) {
+      super(preferences, PlanController.class, "undoRotatePlanName");
+      this.controller = controller;
+      this.allLevelsSelection = allLevelsSelection;
+      this.selectedItems = selectedItems;
+      this.items = items;
+      this.xCenter = xCenter;
+      this.yCenter = yCenter;
+      this.clockwise = clockwise;
+    }
+
+    @Override
+    public void undo() throws CannotUndoException {
+      super.undo();
+      this.controller.doRotateItemsQuarterTurn(this.items, this.xCenter, this.yCenter, !this.clockwise);
+      this.controller.selectAndShowItems(Arrays.asList(this.selectedItems), this.allLevelsSelection);
+    }
+
+    @Override
+    public void redo() throws CannotRedoException {
+      super.redo();
+      this.controller.doRotateItemsQuarterTurn(this.items, this.xCenter, this.yCenter, this.clockwise);
+      this.controller.selectAndShowItems(Arrays.asList(this.selectedItems), this.allLevelsSelection);
+    }
+  }
+
+  /**
+   * Returns the point (<code>x</code>, <code>y</code>) rotated by a quarter turn around the given center.
+   */
+  private static float [] rotatePointQuarterTurn(float x, float y, float xCenter, float yCenter, boolean clockwise) {
+    if (clockwise) {
+      return new float [] {xCenter - (y - yCenter), yCenter + (x - xCenter)};
+    } else {
+      return new float [] {xCenter + (y - yCenter), yCenter - (x - xCenter)};
+    }
+  }
+
+  /**
+   * Rotates the given <code>items</code> by a quarter turn around (<code>xCenter</code>, <code>yCenter</code>).
+   * Texts keep their angle to stay readable.
+   */
+  private void doRotateItemsQuarterTurn(Selectable [] items, float xCenter, float yCenter, boolean clockwise) {
+    List<Selectable> rotatedItems = Arrays.asList(items);
+    float angleDelta = (float)(clockwise ? Math.PI / 2 : -Math.PI / 2);
+    for (Selectable item : items) {
+      if (item instanceof HomePieceOfFurniture) {
+        HomePieceOfFurniture piece = (HomePieceOfFurniture)item;
+        float [] center = rotatePointQuarterTurn(piece.getX(), piece.getY(), xCenter, yCenter, clockwise);
+        piece.setAngle(piece.getAngle() + angleDelta);
+        piece.setX(center [0]);
+        piece.setY(center [1]);
+        float [] nameOffset = rotatePointQuarterTurn(piece.getNameXOffset(), piece.getNameYOffset(), 0, 0, clockwise);
+        piece.setNameXOffset(nameOffset [0]);
+        piece.setNameYOffset(nameOffset [1]);
+      } else if (item instanceof Wall) {
+        Wall wall = (Wall)item;
+        float [] start = rotatePointQuarterTurn(wall.getXStart(), wall.getYStart(), xCenter, yCenter, clockwise);
+        float [] end = rotatePointQuarterTurn(wall.getXEnd(), wall.getYEnd(), xCenter, yCenter, clockwise);
+        moveJoinedWallPoint(wall, wall.getWallAtStart(), start, rotatedItems);
+        moveJoinedWallPoint(wall, wall.getWallAtEnd(), end, rotatedItems);
+        wall.setXStart(start [0]);
+        wall.setYStart(start [1]);
+        wall.setXEnd(end [0]);
+        wall.setYEnd(end [1]);
+      } else if (item instanceof Room) {
+        Room room = (Room)item;
+        float [][] points = room.getPoints();
+        for (int i = 0; i < points.length; i++) {
+          points [i] = rotatePointQuarterTurn(points [i][0], points [i][1], xCenter, yCenter, clockwise);
+        }
+        room.setPoints(points);
+        float [] nameOffset = rotatePointQuarterTurn(room.getNameXOffset(), room.getNameYOffset(), 0, 0, clockwise);
+        room.setNameXOffset(nameOffset [0]);
+        room.setNameYOffset(nameOffset [1]);
+        float [] areaOffset = rotatePointQuarterTurn(room.getAreaXOffset(), room.getAreaYOffset(), 0, 0, clockwise);
+        room.setAreaXOffset(areaOffset [0]);
+        room.setAreaYOffset(areaOffset [1]);
+      } else if (item instanceof Polyline) {
+        Polyline polyline = (Polyline)item;
+        float [][] points = polyline.getPoints();
+        for (int i = 0; i < points.length; i++) {
+          points [i] = rotatePointQuarterTurn(points [i][0], points [i][1], xCenter, yCenter, clockwise);
+        }
+        polyline.setPoints(points);
+      } else if (item instanceof DimensionLine) {
+        DimensionLine dimensionLine = (DimensionLine)item;
+        float [] start = rotatePointQuarterTurn(dimensionLine.getXStart(), dimensionLine.getYStart(), xCenter, yCenter, clockwise);
+        float [] end = rotatePointQuarterTurn(dimensionLine.getXEnd(), dimensionLine.getYEnd(), xCenter, yCenter, clockwise);
+        if (dimensionLine.isElevationDimensionLine()) {
+          dimensionLine.setXStart(start [0]);
+          dimensionLine.setYStart(start [1]);
+          dimensionLine.setXEnd(end [0]);
+          dimensionLine.setYEnd(end [1]);
+          dimensionLine.setPitch(dimensionLine.getPitch() + angleDelta);
+        } else {
+          float dx = end [0] - start [0];
+          float dy = end [1] - start [1];
+          if (dx < -1E-3f || (Math.abs(dx) <= 1E-3f && dy > 0)) {
+            // Reverse ends to keep the text readable
+            float elevationStart = dimensionLine.getElevationStart();
+            dimensionLine.setElevationStart(dimensionLine.getElevationEnd());
+            dimensionLine.setElevationEnd(elevationStart);
+            dimensionLine.setOffset(-dimensionLine.getOffset());
+            float [] point = start;
+            start = end;
+            end = point;
+          }
+          dimensionLine.setXStart(start [0]);
+          dimensionLine.setYStart(start [1]);
+          dimensionLine.setXEnd(end [0]);
+          dimensionLine.setYEnd(end [1]);
+        }
+      } else if (item instanceof Label) {
+        Label label = (Label)item;
+        float [] point = rotatePointQuarterTurn(label.getX(), label.getY(), xCenter, yCenter, clockwise);
+        label.setX(point [0]);
+        label.setY(point [1]);
+      } else if (item instanceof Compass) {
+        Compass compass = (Compass)item;
+        float [] point = rotatePointQuarterTurn(compass.getX(), compass.getY(), xCenter, yCenter, clockwise);
+        compass.setX(point [0]);
+        compass.setY(point [1]);
+        compass.setNorthDirection(compass.getNorthDirection() + angleDelta);
+      }
+    }
+  }
+
+  /**
+   * Moves the point of <code>joinedWall</code> joined to <code>wall</code> to the given point,
+   * if <code>joinedWall</code> doesn't belong to <code>movedItems</code>.
+   */
+  private static void moveJoinedWallPoint(Wall wall, Wall joinedWall, float [] point, List<Selectable> movedItems) {
+    if (joinedWall != null && !movedItems.contains(joinedWall)) {
+      if (joinedWall.getWallAtStart() == wall) {
+        joinedWall.setXStart(point [0]);
+        joinedWall.setYStart(point [1]);
+      } else if (joinedWall.getWallAtEnd() == wall) {
+        joinedWall.setXEnd(point [0]);
+        joinedWall.setYEnd(point [1]);
+      }
+    }
+  }
+
+  /**
+   * A change of the join between two walls, that can be applied and reverted.
+   */
+  private static class WallJoin {
+    private final Wall    wall;
+    private final boolean atStart;
+    private final Wall    joinedWall;
+    private final boolean joinedAtStart;
+    private final boolean creation;
+
+    /**
+     * Creates a join change. If <code>creation</code> is <code>true</code>, applying it joins the walls,
+     * otherwise applying it detaches them.
+     */
+    public WallJoin(Wall wall, boolean atStart, Wall joinedWall, boolean joinedAtStart, boolean creation) {
+      this.wall = wall;
+      this.atStart = atStart;
+      this.joinedWall = joinedWall;
+      this.joinedAtStart = joinedAtStart;
+      this.creation = creation;
+    }
+
+    public void apply() {
+      setJoined(this.creation);
+    }
+
+    public void revert() {
+      setJoined(!this.creation);
+    }
+
+    private void setJoined(boolean joined) {
+      if (this.atStart) {
+        this.wall.setWallAtStart(joined ? this.joinedWall : null);
+      } else {
+        this.wall.setWallAtEnd(joined ? this.joinedWall : null);
+      }
+      if (this.joinedAtStart) {
+        this.joinedWall.setWallAtStart(joined ? this.wall : null);
+      } else {
+        this.joinedWall.setWallAtEnd(joined ? this.wall : null);
+      }
+    }
+  }
+
+  /**
+   * Changes done to walls before moving rooms with their walls: copies of walls shared
+   * with rooms that don't move, and wall joins changes.
+   */
+  private static class RoomWallsMove {
+    private final Home           home;
+    private final List<Wall>     wallCopies = new ArrayList<Wall>();
+    private final List<Level>    wallCopiesLevels = new ArrayList<Level>();
+    private final List<WallJoin> joins = new ArrayList<WallJoin>();
+
+    public RoomWallsMove(Home home) {
+      this.home = home;
+    }
+
+    public boolean isEmpty() {
+      return this.wallCopies.isEmpty() && this.joins.isEmpty();
+    }
+
+    public void apply() {
+      for (int i = 0; i < this.wallCopies.size(); i++) {
+        Wall wallCopy = this.wallCopies.get(i);
+        this.home.addWall(wallCopy);
+        wallCopy.setLevel(this.wallCopiesLevels.get(i));
+      }
+      for (WallJoin join : this.joins) {
+        join.apply();
+      }
+    }
+
+    public void revert() {
+      for (int i = this.joins.size() - 1; i >= 0; i--) {
+        this.joins.get(i).revert();
+      }
+      for (Wall wallCopy : this.wallCopies) {
+        this.home.deleteWall(wallCopy);
+      }
+    }
+  }
+
+  /**
+   * Undoable edit for the wall changes done before moving rooms with their walls.
+   */
+  private static class RoomWallsMoveUndoableEdit extends AbstractUndoableEdit {
+    private final RoomWallsMove roomWallsMove;
+
+    public RoomWallsMoveUndoableEdit(RoomWallsMove roomWallsMove) {
+      this.roomWallsMove = roomWallsMove;
+    }
+
+    @Override
+    public void undo() throws CannotUndoException {
+      super.undo();
+      this.roomWallsMove.revert();
+    }
+
+    @Override
+    public void redo() throws CannotRedoException {
+      super.redo();
+      this.roomWallsMove.apply();
+    }
+  }
+
+  /**
+   * Prepares the walls of <code>items</code> to be moved independently of other walls:
+   * a copy of each wall of <code>sharedWalls</code> stays in place for the rooms that don't move,
+   * and walls of <code>items</code> are detached from the walls that don't move.
+   * @return the applied changes
+   */
+  private RoomWallsMove startRoomWallsMove(List<Selectable> items, List<Wall> sharedWalls) {
+    RoomWallsMove roomWallsMove = new RoomWallsMove(this.home);
+    Map<Wall, Wall> wallCopies = new java.util.HashMap<Wall, Wall>();
+    for (Wall wall : sharedWalls) {
+      Wall wallCopy = (Wall)wall.duplicate();
+      roomWallsMove.wallCopies.add(wallCopy);
+      roomWallsMove.wallCopiesLevels.add(wall.getLevel());
+      wallCopies.put(wall, wallCopy);
+    }
+    for (Selectable item : items) {
+      if (item instanceof Wall) {
+        Wall wall = (Wall)item;
+        Wall wallCopy = wallCopies.get(wall);
+        for (int i = 0; i < 2; i++) {
+          boolean atStart = i == 0;
+          Wall joinedWall = atStart ? wall.getWallAtStart() : wall.getWallAtEnd();
+          if (joinedWall != null && !items.contains(joinedWall)) {
+            boolean joinedAtStart;
+            if (joinedWall.getWallAtStart() == wall) {
+              joinedAtStart = true;
+            } else if (joinedWall.getWallAtEnd() == wall) {
+              joinedAtStart = false;
+            } else {
+              continue;
+            }
+            roomWallsMove.joins.add(new WallJoin(wall, atStart, joinedWall, joinedAtStart, false));
+            if (wallCopy != null) {
+              // The wall that stays in place keeps the join
+              roomWallsMove.joins.add(new WallJoin(wallCopy, atStart, joinedWall, joinedAtStart, true));
+            }
+          }
+        }
+      }
+    }
+    roomWallsMove.apply();
+    return roomWallsMove;
+  }
+
+  /**
+   * If <code>items</code> contains rooms and no wall, adds to it the walls built along the sides
+   * of these rooms and the doors and windows of these walls. The added walls that are
+   * also along a room that doesn't move are added to <code>sharedWalls</code>.
+   * @return <code>true</code> if <code>items</code> contains rooms
+   */
+  private boolean addWallsAroundMovedRooms(List<Selectable> items, List<Wall> sharedWalls) {
+    List<Room> rooms = new ArrayList<Room>();
+    for (Selectable item : items) {
+      if (item instanceof Room) {
+        rooms.add((Room)item);
+      }
+    }
+    if (rooms.isEmpty()) {
+      return false;
+    }
+    for (Selectable item : items) {
+      if (item instanceof Wall) {
+        // Walls already chosen, for example after a first move of the rooms
+        return true;
+      }
+    }
+    List<Wall> roomWalls = new ArrayList<Wall>();
+    for (Wall wall : this.home.getWalls()) {
+      if (!items.contains(wall)
+          && isItemMovable(wall)) {
+        for (Room room : rooms) {
+          if (wall.getLevel() == room.getLevel()
+              && isWallAlongRoomSide(wall, room)) {
+            roomWalls.add(wall);
+            break;
+          }
+        }
+      }
+    }
+    items.addAll(roomWalls);
+    for (Wall wall : roomWalls) {
+      if (isWallAlongOtherRoom(wall, rooms, items)) {
+        sharedWalls.add(wall);
+      }
+    }
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece instanceof HomeDoorOrWindow
+          && ((HomeDoorOrWindow)piece).isBoundToWall()
+          && !items.contains(piece)
+          && isItemMovable(piece)) {
+        for (Wall wall : roomWalls) {
+          if (wall.getLevel() == piece.getLevel()
+              && wall.containsPoint(piece.getX(), piece.getY(), 1)) {
+            items.add(piece);
+            break;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Returns <code>true</code> if <code>wall</code> runs along a room that doesn't belong to <code>items</code>
+   * and lies on the other side of the wall than the moved rooms.
+   */
+  private boolean isWallAlongOtherRoom(Wall wall, List<Room> movedRooms, List<Selectable> items) {
+    float length = wall.getLength();
+    float ux = (wall.getXEnd() - wall.getXStart()) / length;
+    float uy = (wall.getYEnd() - wall.getYStart()) / length;
+    float offset = wall.getThickness() / 2 + 10;
+    for (float ratio = 0.1f; ratio < 1; ratio += 0.2f) {
+      float x = wall.getXStart() + ux * length * ratio;
+      float y = wall.getYStart() + uy * length * ratio;
+      for (int side = -1; side <= 1; side += 2) {
+        float xSide = x - uy * offset * side;
+        float ySide = y + ux * offset * side;
+        boolean inMovedRoom = false;
+        for (Room room : movedRooms) {
+          if (room.containsPoint(xSide, ySide, 0)) {
+            inMovedRoom = true;
+            break;
+          }
+        }
+        if (!inMovedRoom) {
+          for (Room room : this.home.getRooms()) {
+            if (!items.contains(room)
+                && room.getLevel() == wall.getLevel()
+                && room.containsPoint(xSide, ySide, 0)
+                && isWallAlongRoomSide(wall, room)) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns <code>true</code> if a side of <code>room</code> runs along the given straight <code>wall</code>,
+   * on its middle line, on one of its sides or a few centimeters beside.
+   */
+  private static boolean isWallAlongRoomSide(Wall wall, Room room) {
+    if (wall.getArcExtent() != null
+        && wall.getArcExtent() != 0) {
+      return false;
+    }
+    float wallLength = wall.getLength();
+    if (wallLength < 1E-3f) {
+      return false;
+    }
+    double ux = (wall.getXEnd() - wall.getXStart()) / wallLength;
+    double uy = (wall.getYEnd() - wall.getYStart()) / wallLength;
+    double maxDistance = wall.getThickness() / 2 + 5;
+    float [][] points = room.getPoints();
+    for (int i = 0; i < points.length; i++) {
+      float [] point = points [i];
+      float [] nextPoint = points [(i + 1) % points.length];
+      double sideLength = Point2D.distance(point [0], point [1], nextPoint [0], nextPoint [1]);
+      if (sideLength > 1) {
+        // Check the room side is nearly parallel to the wall
+        double sine = (ux * (nextPoint [1] - point [1]) - uy * (nextPoint [0] - point [0])) / sideLength;
+        if (Math.abs(sine) < 0.05) {
+          // Position of side ends along the wall and their distance to wall middle line
+          double t1 = ux * (point [0] - wall.getXStart()) + uy * (point [1] - wall.getYStart());
+          double d1 = ux * (point [1] - wall.getYStart()) - uy * (point [0] - wall.getXStart());
+          double t2 = ux * (nextPoint [0] - wall.getXStart()) + uy * (nextPoint [1] - wall.getYStart());
+          double d2 = ux * (nextPoint [1] - wall.getYStart()) - uy * (nextPoint [0] - wall.getXStart());
+          double overlapStart = Math.max(Math.min(t1, t2), 0);
+          double overlapEnd = Math.min(Math.max(t1, t2), wallLength);
+          if (overlapEnd - overlapStart > 5
+              && Math.abs(t2 - t1) > 1E-3) {
+            // Distance of the room side to the wall at both ends of the overlapping part
+            double dStart = d1 + (d2 - d1) * (overlapStart - t1) / (t2 - t1);
+            double dEnd = d1 + (d2 - d1) * (overlapEnd - t1) / (t2 - t1);
+            if (Math.abs(dStart) <= maxDistance
+                && Math.abs(dEnd) <= maxDistance) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
    * Flips horizontally selected objects.
    * @since 6.0
    */
@@ -6004,9 +6520,20 @@ public class PlanController extends FurnitureController implements Controller {
     }
 
     if (!movedItems.isEmpty()) {
+      // Rooms move with the walls around them
+      List<Wall> sharedWalls = new ArrayList<Wall>();
+      RoomWallsMove roomWallsMove = addWallsAroundMovedRooms(movedItems, sharedWalls)
+          ? startRoomWallsMove(movedItems, sharedWalls)
+          : null;
       moveItems(movedItems, dx, dy);
       selectAndShowItems(movedItems, this.home.isAllLevelsSelection());
-      if (movedItems.size() != 1
+      if (roomWallsMove != null
+          && !roomWallsMove.isEmpty()) {
+        this.undoSupport.beginUpdate();
+        this.undoSupport.postEdit(new RoomWallsMoveUndoableEdit(roomWallsMove));
+        postItemsMove(movedItems, selectedItems, dx, dy);
+        this.undoSupport.endUpdate();
+      } else if (movedItems.size() != 1
           || !(movedItems.get(0) instanceof Camera)) {
         // Post move undo only for items different from the camera
         postItemsMove(movedItems, selectedItems, dx, dy);
@@ -9682,6 +10209,9 @@ public class PlanController extends FurnitureController implements Controller {
     private boolean              duplicationActivated;
     private boolean              alignmentActivated;
     private boolean              basePlanModification;
+    private boolean              roomWallsMoved;
+    private List<Wall>           sharedRoomWalls;
+    private RoomWallsMove        roomWallsMove;
 
     @Override
     public Mode getMode() {
@@ -9737,6 +10267,10 @@ public class PlanController extends FurnitureController implements Controller {
           }
         }
       }
+      // Rooms move with the walls around them
+      this.sharedRoomWalls = new ArrayList<Wall>();
+      this.roomWallsMoved = addWallsAroundMovedRooms(this.movedItems, this.sharedRoomWalls);
+      this.roomWallsMove = null;
       if (this.movedItems.size() == 1
           && this.movedItems.get(0) instanceof HomePieceOfFurniture) {
         this.movedPieceOfFurniture = (HomePieceOfFurniture)this.movedItems.get(0);
@@ -9784,6 +10318,10 @@ public class PlanController extends FurnitureController implements Controller {
           });
       } else {
         if (!this.mouseMoved) {
+          if (this.roomWallsMoved) {
+            // Detach walls of other rooms so that they don't follow the moved rooms
+            this.roomWallsMove = startRoomWallsMove(this.movedItems, this.sharedRoomWalls);
+          }
           toggleDuplication(this.duplicationActivated);
         }
         if (this.alignmentActivated) {
@@ -9850,12 +10388,24 @@ public class PlanController extends FurnitureController implements Controller {
                 this.depthMovedPieceOfFurniture,
                 this.elevationMovedPieceOfFurniture,
                 this.movedDoorOrWindowBoundToWall);
+          } else if (this.roomWallsMove != null
+                     && !this.roomWallsMove.isEmpty()) {
+            float dx = this.xLastMouseMove - getXLastMousePress();
+            float dy = this.yLastMouseMove - getYLastMousePress();
+            if (dx != 0 || dy != 0) {
+              undoSupport.beginUpdate();
+              undoSupport.postEdit(new RoomWallsMoveUndoableEdit(this.roomWallsMove));
+              postItemsMove(this.movedItems, this.oldSelection, dx, dy);
+              undoSupport.endUpdate();
+              this.roomWallsMove = null;
+            }
           } else {
             postItemsMove(this.movedItems, this.oldSelection,
                 this.xLastMouseMove - getXLastMousePress(),
                 this.yLastMouseMove - getYLastMousePress());
           }
         }
+        revertRoomWallsMove();
       } else {
         // If mouse didn't move, select only the item at (x,y)
         if (getPointerTypeLastMousePress() == View.PointerType.TOUCH
@@ -9917,9 +10467,20 @@ public class PlanController extends FurnitureController implements Controller {
                 getYLastMousePress() - this.yLastMouseMove);
           }
         }
+        revertRoomWallsMove();
       }
       // Change the state to SelectionState
       setState(getSelectionState());
+    }
+
+    /**
+     * Reverts the wall changes done at the beginning of the move if they weren't posted to undo support.
+     */
+    private void revertRoomWallsMove() {
+      if (this.roomWallsMove != null) {
+        this.roomWallsMove.revert();
+        this.roomWallsMove = null;
+      }
     }
 
     @Override

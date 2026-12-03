@@ -191,5 +191,104 @@ public class QuickDrawingCheck {
     check(home.getRooms().size() == 2 && home.getRooms().get(1).getPointCount() == 3,
         "triangle room created by clicks");
     check(home.getWalls().size() == 8, "no walls added for classic room");
+
+    // F. Dragging a room moves its walls, walls of other rooms stay and get detached
+    System.out.println("F. Move room with its walls");
+    Wall a = new Wall(6000, 0, 6300, 0, thickness, 250);
+    Wall b = new Wall(6300, 0, 6600, 0, thickness, 250);
+    a.setWallAtEnd(b);
+    b.setWallAtStart(a);
+    home.addWall(a);
+    home.addWall(b);
+    Room r = new Room(new float [][] {{6000, thickness / 2}, {6300, thickness / 2}, {6300, 200}, {6000, 200}});
+    home.addRoom(r);
+    controller.setMode(PlanController.Mode.SELECTION);
+    controller.moveMouse(6150, 100);
+    controller.pressMouse(6150, 100, 1, false, false);
+    controller.moveMouse(6150, 120);
+    controller.moveMouse(6150, 150);
+    controller.releaseMouse(6150, 150);
+    check(near(r.getPoints() [0][1], thickness / 2 + 50), "room moved by 50 (y=" + r.getPoints() [0][1] + ")");
+    check(near(a.getYStart(), 50) && near(a.getYEnd(), 50), "wall along the room moved with it");
+    check(near(b.getYStart(), 0) && near(b.getXStart(), 6300), "joined wall of other room stayed in place");
+    check(a.getWallAtEnd() == null && b.getWallAtStart() == null, "join to the other wall detached");
+    undoManager.undo();
+    check(near(r.getPoints() [0][1], thickness / 2) && near(a.getYStart(), 0), "undo moved room and wall back");
+    check(a.getWallAtEnd() == b && b.getWallAtStart() == a, "undo restored the join");
+    undoManager.redo();
+    check(near(a.getYStart(), 50) && a.getWallAtEnd() == null && near(b.getYStart(), 0), "redo moved again and detached");
+    undoManager.undo();
+
+    // G. Rotation by 90 degrees
+    System.out.println("G. Rotate 90 degrees");
+    com.eteks.sweethome3d.model.DimensionLine dim = new com.eteks.sweethome3d.model.DimensionLine(0, -100, 300, -100, 20);
+    home.addDimensionLine(dim);
+    home.setSelectedItems(new java.util.ArrayList<com.eteks.sweethome3d.model.Selectable>());
+    Wall first = home.getWalls().iterator().next();
+    float [] firstWall = {first.getXStart(), first.getYStart(), first.getXEnd(), first.getYEnd()};
+    float area = home.getRooms().get(0).getArea();
+    float north = home.getCompass().getNorthDirection();
+    controller.rotateClockwise();
+    check(near(first.getXStart(), first.getXEnd()) && !near(first.getYStart(), first.getYEnd()),
+        "horizontal wall is vertical after rotation");
+    check(near(home.getRooms().get(0).getArea(), area), "room area unchanged");
+    check(near(home.getCompass().getNorthDirection(), (float)((north + Math.PI / 2) % (2 * Math.PI))), "compass rotated too");
+    controller.rotateClockwise();
+    check(dim.getXEnd() > dim.getXStart(), "dimension line text stays readable after 180 degrees");
+    controller.rotateClockwise();
+    controller.rotateClockwise();
+    check(near(first.getXStart(), firstWall [0]) && near(first.getYStart(), firstWall [1])
+        && near(first.getXEnd(), firstWall [2]) && near(first.getYEnd(), firstWall [3]),
+        "4 rotations give the original plan");
+    controller.rotateCounterclockwise();
+    undoManager.undo();
+    check(near(first.getXStart(), firstWall [0]) && near(first.getYStart(), firstWall [1]), "undo of rotation");
+    home.setSelectedItems(java.util.Arrays.<com.eteks.sweethome3d.model.Selectable>asList(a));
+    controller.rotateClockwise();
+    check(near(a.getXStart(), a.getXEnd()), "selected wall rotated");
+    check(near(b.getXStart(), a.getXEnd()) && near(b.getYStart(), a.getYEnd()), "joined wall follows the rotated wall");
+    check(near(first.getXStart(), firstWall [0]) && near(first.getYStart(), firstWall [1]), "unselected walls unchanged");
+
+    // H. Neighbor rooms: the shared wall stays for the room that doesn't move
+    System.out.println("H. Shared wall of neighbor rooms");
+    home.setSelectedItems(new java.util.ArrayList<com.eteks.sweethome3d.model.Selectable>());
+    controller.setMode(PlanController.Mode.ROOM_CREATION);
+    controller.moveMouse(8000, 0);
+    controller.pressMouse(8000, 0, 1, false, false);
+    controller.moveMouse(8300, 300);
+    controller.releaseMouse(8300, 300);
+    float qx = 8300 + thickness;
+    controller.moveMouse(qx, 0);
+    controller.pressMouse(qx, 0, 1, false, false);
+    controller.moveMouse(qx + 300, 300);
+    controller.releaseMouse(qx + 300, 300);
+    Room q = home.getRooms().get(home.getRooms().size() - 1);
+    int wallCount = home.getWalls().size();
+    controller.setMode(PlanController.Mode.SELECTION);
+    home.setSelectedItems(java.util.Arrays.<com.eteks.sweethome3d.model.Selectable>asList(q));
+    controller.moveMouse(qx + 50, 50);
+    controller.pressMouse(qx + 50, 50, 1, false, false);
+    controller.moveMouse(qx + 100, 50);
+    controller.moveMouse(qx + 150, 50);
+    controller.releaseMouse(qx + 150, 50);
+    check(near(q.getPoints() [0][0], qx + 100), "room Q moved by 100");
+    check(home.getWalls().size() == wallCount + 1, "shared wall copied (walls " + wallCount + " -> " + home.getWalls().size() + ")");
+    boolean pRightWall = false;
+    for (Wall w : home.getWalls()) {
+      if (near(w.getXStart(), 8300 + thickness / 2) && near(w.getXEnd(), 8300 + thickness / 2)) {
+        pRightWall = true;
+      }
+    }
+    check(pRightWall, "room P keeps its right wall");
+    undoManager.undo();
+    check(home.getWalls().size() == wallCount && near(q.getPoints() [0][0], qx), "undo removes the copy and moves Q back");
+    home.setSelectedItems(java.util.Arrays.<com.eteks.sweethome3d.model.Selectable>asList(q));
+    controller.moveSelection(0, 10);
+    check(near(q.getPoints() [0][1], 10) && home.getWalls().size() == wallCount + 1, "arrow key moves Q with its walls");
+    controller.moveSelection(0, 10);
+    check(near(q.getPoints() [0][1], 20) && home.getWalls().size() == wallCount + 1, "second arrow key move keeps walls together");
+    undoManager.undo();
+    undoManager.undo();
+    check(home.getWalls().size() == wallCount && near(q.getPoints() [0][1], 0), "undo of arrow key moves");
   }
 }

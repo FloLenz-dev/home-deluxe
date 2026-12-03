@@ -490,6 +490,8 @@ public class HomePane extends JRootPane implements HomeView {
       createAction(ActionType.DISABLE_MAGNETISM, preferences, controller, "disableMagnetism");
       createAction(ActionType.FLIP_HORIZONTALLY, preferences, planController, "flipHorizontally");
       createAction(ActionType.FLIP_VERTICALLY, preferences, planController, "flipVertically");
+      createAction(ActionType.ROTATE_CLOCKWISE, preferences, planController, "rotateClockwise");
+      createAction(ActionType.ROTATE_COUNTERCLOCKWISE, preferences, planController, "rotateCounterclockwise");
       createAction(ActionType.MODIFY_COMPASS, preferences, planController, "modifyCompass");
       createAction(ActionType.MODIFY_WALL, preferences, planController, "modifySelectedWalls");
       createAction(ActionType.JOIN_WALLS, preferences, planController, "joinSelectedWalls");
@@ -1267,6 +1269,8 @@ public class HomePane extends JRootPane implements HomeView {
     }
     addActionToMenu(ActionType.FLIP_HORIZONTALLY, planMenu);
     addActionToMenu(ActionType.FLIP_VERTICALLY, planMenu);
+    addActionToMenu(ActionType.ROTATE_CLOCKWISE, planMenu);
+    addActionToMenu(ActionType.ROTATE_COUNTERCLOCKWISE, planMenu);
     addActionToMenu(ActionType.MODIFY_COMPASS, planMenu);
     addActionToMenu(ActionType.MODIFY_WALL, planMenu);
     addActionToMenu(ActionType.JOIN_WALLS, planMenu);
@@ -3383,6 +3387,8 @@ public class HomePane extends JRootPane implements HomeView {
       }
       addActionToPopupMenu(ActionType.FLIP_HORIZONTALLY, planViewPopup);
       addActionToPopupMenu(ActionType.FLIP_VERTICALLY, planViewPopup);
+      addActionToPopupMenu(ActionType.ROTATE_CLOCKWISE, planViewPopup);
+      addActionToPopupMenu(ActionType.ROTATE_COUNTERCLOCKWISE, planViewPopup);
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, planViewPopup);
       addActionToPopupMenu(ActionType.GROUP_FURNITURE, planViewPopup);
       addActionToPopupMenu(ActionType.UNGROUP_FURNITURE, planViewPopup);

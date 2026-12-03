@@ -874,9 +874,29 @@ public class SweetHome3D extends HomeApplication {
         });
       }
     } else {
-      showDefaultHomeFrame();
-      checkUpdates();
+      String lastHome = getHomes().isEmpty() ? getLastOpenedHome() : null;
+      if (lastHome != null) {
+        // Reopen the last used home at startup
+        startAfterOnboarding(new String [] {"-open", lastHome});
+      } else {
+        showDefaultHomeFrame();
+        checkUpdates();
+      }
     }
+  }
+
+  /**
+   * Returns the most recent home file that still exists, or <code>null</code>.
+   */
+  private String getLastOpenedHome() {
+    for (String homeName : getUserPreferences().getRecentHomes()) {
+      if (homeName != null
+          && new File(homeName).isFile()
+          && getContentManager().isAcceptable(homeName, ContentManager.ContentType.SWEET_HOME_3D)) {
+        return homeName;
+      }
+    }
+    return null;
   }
 
   /**

@@ -930,6 +930,8 @@ public class HomeController implements Controller {
         homeSelectionContainsOneCopiableItemOrMore);
     view.setEnabled(HomeView.ActionType.FLIP_VERTICALLY,
         homeSelectionContainsOneCopiableItemOrMore);
+    view.setEnabled(HomeView.ActionType.ROTATE_CLOCKWISE, !modificationState);
+    view.setEnabled(HomeView.ActionType.ROTATE_COUNTERCLOCKWISE, !modificationState);
     view.setEnabled(HomeView.ActionType.JOIN_WALLS,
         homeSelectionContainsOneOrTwoWallsWithOneFreeEnd);
     view.setEnabled(HomeView.ActionType.REVERSE_WALL_DIRECTION,
